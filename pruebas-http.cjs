@@ -28,10 +28,11 @@ async function main(){
    })
    child.stderr.on('data',chunk=>process.stderr.write(chunk))
   })
-  for(const path of ['/','/game.js','/logo.png','/mapas/Rusia/ruta.csv']){
+  for(const path of ['/','/game.js','/logo.png','/logo.webp','/perosnajes/Artika/sprites_movimiento/avanzando.webp','/mapas/Rusia/ruta.csv']){
    const first=await request(port,path)
    assert.equal(first.status,200,path)
    assert(first.body.length>0,path)
+   if(path.endsWith('.webp'))assert.equal(first.headers['content-type'],'image/webp')
    assert.match(first.headers['cache-control'],/must-revalidate/)
    assert(first.headers.etag,path)
    const cached=await request(port,path,{'If-None-Match':first.headers.etag})

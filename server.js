@@ -168,7 +168,7 @@ const server=http.createServer(async(req,res)=>{
   if(notModified(req,res,routeTags.get(path)))return
   return res.end(routes.get(path))
  }
- if(!/^(index\.html|logo\.png|style\.css|motor\.js|circuito\.js|game\.js|(?:mapas|perosnajes)\/[\w/-]+\.(?:png|csv))$/.test(path)){res.writeHead(404);return res.end()}
+ if(!/^(index\.html|logo\.(?:png|webp)|style\.css|motor\.js|circuito\.js|game\.js|(?:mapas|perosnajes)\/[\w/-]+\.(?:png|webp|csv))$/.test(path)){res.writeHead(404);return res.end()}
  let stat
  try{stat=await fs.promises.stat(path)}
  catch(err){
@@ -176,7 +176,7 @@ const server=http.createServer(async(req,res)=>{
   console.error('Error al consultar '+path,err);res.writeHead(500);return res.end()
  }
  if(!stat.isFile()){res.writeHead(404);return res.end()}
- res.setHeader('Content-Type',({html:'text/html',js:'text/javascript',css:'text/css',png:'image/png',csv:'text/csv'})[path.split('.').pop()])
+ res.setHeader('Content-Type',({html:'text/html',js:'text/javascript',css:'text/css',png:'image/png',webp:'image/webp',csv:'text/csv'})[path.split('.').pop()])
  if(notModified(req,res,`W/"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`))return
  const stream=fs.createReadStream(path)
  stream.on('error',err=>{

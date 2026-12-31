@@ -13,7 +13,7 @@ function loadSprites(ids=names.map((_,i)=>i)){
  for(const id of ids){
   if(sprites[id])continue
   sprites[id]=['avanzando','frenando','izquierda','derecha'].map(s=>{
-   const img=new Image(),src='perosnajes/'+names[id]+'/sprites_movimiento/'+s+'.png'
+   const img=new Image(),src='perosnajes/'+names[id]+'/sprites_movimiento/'+s+'.webp'
    img.onerror=()=>{console.error('No se pudo cargar '+src);notice('No se pudo cargar una imagen de la carrera')}
    img.src=src
    return img
@@ -21,6 +21,9 @@ function loadSprites(ids=names.map((_,i)=>i)){
  }
 }
 let driver=0,screenMode='home',index=0,state,route,road,keys={},timer,epoch=0,muted=false,audio,osc,gain,loading=false,finished=false
+let lightGraphics=false
+try{lightGraphics=localStorage.getItem('formulaOmegaGraphics')==='light'}
+catch(err){console.warn('No se pudo leer la preferencia gráfica',err)}
 let live,liveTimer,liveAt=0,liveStarted=0,retryAt=0,httpPing=null,lastResponse=0,lastInputAt=0,lastInput=''
 function stopLive(){
  clearInterval(liveTimer);liveTimer=null
@@ -92,6 +95,11 @@ function visibleRegion(point,radius,width,height){
  const right=Math.min(width,point.x+radius),bottom=Math.min(height,point.y+radius)
  return right>x&&bottom>y?{x,y,width:right-x,height:bottom-y}:null
 }
+function canvasSize(width,height,light){
+ const limit=light?1280*720:1920*1080
+ const scale=Math.min(light?.7:1,Math.sqrt(limit/(width*height)))
+ return {width:Math.max(1,Math.floor(width*scale)),height:Math.max(1,Math.floor(height*scale))}
+}
 function sound(){
  if(!audio&&window.AudioContext){
   audio=new AudioContext();osc=audio.createOscillator();gain=audio.createGain()
@@ -101,6 +109,19 @@ function sound(){
 }
 function toggleSound(){sound();muted=!muted;$('sound').innerHTML=icon(muted?'mute':'sound')}
 function notice(message){$('toast').textContent=message;clearTimeout(timer);timer=setTimeout(()=>$('toast').textContent='',2900)}
+function graphicsLabel(){return 'Gráficos: '+(lightGraphics?'Ligero':'Normal')}
+function graphicsButton(cls=''){
+ return `<button type="button" class="graphicsButton ${cls}" data-graphics aria-pressed="${lightGraphics}" onclick="toggleGraphics()">${graphicsLabel()}</button>`
+}
+function toggleGraphics(){
+ lightGraphics=!lightGraphics
+ document.querySelectorAll('[data-graphics]').forEach(btn=>{
+  btn.textContent=graphicsLabel();btn.setAttribute('aria-pressed',String(lightGraphics))
+ })
+ try{localStorage.setItem('formulaOmegaGraphics',lightGraphics?'light':'normal')}
+ catch(err){console.error('No se pudo guardar la preferencia gráfica',err);notice('No se pudo guardar la opción de gráficos');return}
+ if(screenMode==='race'&&road.lightGraphics!==lightGraphics)notice('El detalle de la pista cambiará en la próxima carrera')
+}
 function theme(){
  let c=colors[index];document.body.style.setProperty('--accent',c)
  document.body.style.setProperty('--rgb',c.slice(1).match(/../g).map(x=>parseInt(x,16)).join(','))
@@ -109,7 +130,7 @@ function shell(html){
  ui.innerHTML=`<div class="shell"><header><div class="row"><i class="flag"></i>${screenMode==='home'?'Formula Omega': '<button onclick="home()">← Menú</button>'}</div><div class="row"><span class="status"><i class="dot"></i>${state&&!state.solo?'Sala '+state.code:'En línea'}</span><button class="square" title="Controles" onclick="help.showModal()">${icon('key')}</button><button class="square" id="sound" title="Sonido" onclick="toggleSound()">${icon(muted?'mute':'sound')}</button><button class="square" title="Pantalla completa" onclick="document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()">${icon('full')}</button></div></header>${html}<footer><button class="row" onclick="help.showModal()">${icon('key')} Controles</button><div class="row"><kbd>W</kbd> Acelerar <kbd>S</kbd> Frenar <kbd>A</kbd><kbd>D</kbd> Dirección <kbd>Shift</kbd> Turbo <kbd>Q / E</kbd> Marchas <kbd>M</kbd> Auto</div><span class="micro">FO　/　V.1.1</span></footer></div>`
 }
 function hero(){
- return `<div class="hero"><div class="num">${pad(index+1)}</div><img src="perosnajes/${names[index]}/auto-y-piloto.png" alt="${nameOf(index)}"><div class="carousel"><button class="square" aria-label="Anterior" onclick="change(-1)">${icon('left')}</button><div><small>Escudería　${pad(index+1)} / 07</small><b>${nameOf(index)}</b></div><button class="square" aria-label="Siguiente" onclick="change(1)">${icon('right')}</button></div><div class="bars">${names.map((_,i)=>'<i class="'+(index===i?'on':'')+'"></i>').join('')}</div>${screenMode==='select'?pilotMenu():''}</div>`
+ return `<div class="hero"><div class="num">${pad(index+1)}</div><img src="perosnajes/${names[index]}/auto-y-piloto.webp" alt="${nameOf(index)}"><div class="carousel"><button class="square" aria-label="Anterior" onclick="change(-1)">${icon('left')}</button><div><small>Escudería　${pad(index+1)} / 07</small><b>${nameOf(index)}</b></div><button class="square" aria-label="Siguiente" onclick="change(1)">${icon('right')}</button></div><div class="bars">${names.map((_,i)=>'<i class="'+(index===i?'on':'')+'"></i>').join('')}</div>${screenMode==='select'?pilotMenu():''}</div>`
 }
 function change(d){
  if(loading)return
@@ -122,7 +143,7 @@ function home(){
  stopLive();httpPing=null;lastResponse=0
  epoch++;state=null;keys={};loading=false;finished=false;screenMode='home';world.style.display='none';if(gain)gain.gain.value=0
  theme()
- shell(`<div class="home"><div class="menu"><img class="logo" src="logo.png" alt="Formula Omega">${action('Jugar solo',"enter('solo')",'play',true)}${action('Crear sala',"enter('create')",'group')}${action('Unirse a sala','joinPage()','join')}${action('Tutorial',"enter('tutorial')",'key')}</div>${hero()}</div>`)
+ shell(`<div class="home"><div class="menu"><img class="logo" src="logo.webp" alt="Formula Omega">${action('Jugar solo',"enter('solo')",'play',true)}${action('Crear sala',"enter('create')",'group')}${action('Unirse a sala','joinPage()','join')}${action('Tutorial',"enter('tutorial')",'key')}${graphicsButton('menuGraphics')}</div>${hero()}</div>`)
 }
 function joinPage(){
  screenMode='join';shell(`<form class="center" onsubmit="event.preventDefault();enter('join')"><small>Multijugador</small><h1>Unirse a sala</h1><input id="code" placeholder="Código" maxlength="6" required autocomplete="off"><button class="action primary">Entrar</button></form>`);$('code').focus()
@@ -211,7 +232,7 @@ async function setBots(enable){
  }catch(e){notice(e.message)}
  finally{if(token===epoch)loading=false}
 }
-function portrait(id,n){return 'perosnajes/'+names[id]+'/pilotos/'+drivers[id][n].name+'.png'}
+function portrait(id,n){return 'perosnajes/'+names[id]+'/pilotos/'+drivers[id][n].name+'.webp'}
 function updateLobby(){
  if(!state)return
  if(screenMode==='map'){
@@ -323,10 +344,10 @@ function drawRain(now,w,h,weather){
  ctx.fillStyle='rgba(14,33,64,'+(water*.14+rain*.13)+')'
  ctx.fillRect(0,0,w,h)
  ctx.lineWidth=1.2
- for(let layer=0;layer<2;layer++){
+ for(let layer=0;layer<(lightGraphics?1:2);layer++){
   ctx.strokeStyle=layer?'#d7f2ff80':'#c2ddff54'
   ctx.beginPath()
-  for(let i=1;i<=rain*w*h/5200;i++){
+  for(let i=1;i<=rain*w*h/(lightGraphics?20000:5200);i++){
    const x=((i*761.17+layer*149-now*.11)%(w+40)+w+40)%(w+40)
    const y=(i*337.37+now*(.63+layer*.4+i%3*.03))%(h+50)-30
    ctx.moveTo(x,y);ctx.lineTo(x-3-layer*2,y+10+layer*11)
@@ -339,7 +360,7 @@ const touchMode=()=>matchMedia('(any-pointer:coarse)').matches||navigator.maxTou
 function mobilePanel(){
  const button=(key,label,cls='')=>'<button type="button" class="'+cls+'" data-control="'+key+'">'+label+'</button>'
  return '<div id="mobile"><div id="raceInfo"></div><div class="strategy">'+
- button('board','Tabla')+button('t','Gomas')+button('p','Boxes')+button('m','Modo')+'</div>'+
+ button('board','Tabla')+button('t','Gomas')+button('p','Boxes')+button('m','Modo')+graphicsButton('mobileGraphics')+'</div>'+
  '<div class="pad leftPad"><div>'+button('q','−')+button('e','+')+button(' ','Derrape')+'</div><div>'+
  button('a','◀','steer')+button('d','▶','steer')+'</div></div>'+
  '<div class="pad rightPad"><div>'+button('shift','Turbo','boostKey')+'</div><div>'+
@@ -399,15 +420,17 @@ function race(){
  miniPath.closePath()
  screenMode='race';world.style.display='block';keys={g:0,next:state.cars.find(c=>c.id===state.me).tyre,pit:0};theme()
  window.scrollTo(0,0)
- ui.innerHTML=`<div class="hud ${touchMode()?'touch':''}">${mobilePanel()}<div class="board ${state.tutorial?"guide":""}" id="board"></div><section class="clock" id="clock"></section><section id="tyres"></section><section id="weather"></section><section class="speed" id="speed"></section><div class="warning" id="warning"></div><canvas id="mini" width="400" height="225"></canvas><button class="exit square" title="Salir de la carrera" onclick="home()">${icon('exit')}</button></div>`
+ ui.innerHTML=`<div class="hud ${touchMode()?'touch':''}">${mobilePanel()}<div class="board ${state.tutorial?"guide":""}" id="board"></div><section class="clock" id="clock"></section><section id="tyres"></section><section id="weather"></section><section class="speed" id="speed"></section><div class="warning" id="warning"></div><canvas id="mini" width="400" height="225"></canvas>${graphicsButton('raceGraphics')}<button class="exit square" title="Salir de la carrera" onclick="home()">${icon('exit')}</button></div>`
  bindTouch()
  startLive()
  let token=epoch,prev=performance.now(),cam,shown=new Map(),boom=0,refresh=0,pace=0,particles=[],lastHit=0,skids=[],lastSkid=0
  function frame(now){
   if(token!==epoch||finished)return
   let dt=Math.min((now-prev)/1000,.1);prev=now
-  if(world.width!==innerWidth||world.height!==innerHeight){world.width=innerWidth;world.height=innerHeight}
-  const W=world.width,H=world.height,baseZoom=Math.max(1.6,Math.min(H/290,W/190,4.5))
+  const W=Math.max(1,innerWidth),H=Math.max(1,innerHeight),size=canvasSize(W,H,lightGraphics)
+  if(world.width!==size.width||world.height!==size.height){world.width=size.width;world.height=size.height}
+  ctx.setTransform(world.width/W,0,0,world.height/H,0,0)
+  const baseZoom=Math.max(1.6,Math.min(H/290,W/190,4.5))
   const mobile=touchMode()
   ui.firstElementChild.classList.toggle('touch',mobile)
   const carY=H*(mobile?(W>H?.57:.54):.66)
@@ -438,9 +461,9 @@ function race(){
    ctx.save();ctx.translate(z.x,z.y);ctx.rotate(z.a);ctx.fillRect(-4,-1.6,8,3.2);ctx.restore()
   }
   // World-space tyre smoke and impact sparks.
-  if(me.hits>lastHit||((me.slide>.12||me.brake||me.drift)&&me.v>40)){
+  if(me.hits>lastHit||(!lightGraphics&&(me.slide>.12||me.brake||me.drift)&&me.v>40)){
    const sparks=me.hits>lastHit
-   for(let i=0;i<(sparks?26:2);i++){
+   for(let i=0;i<(sparks?(lightGraphics?12:26):2);i++){
     const q=route.pose(player.s-12,player.l+(i%2?7:-7))
     particles.push({...q,dx:(Math.random()-.5)*(sparks?190:28),dy:(Math.random()-.5)*(sparks?190:28),age:0,sparks})
    }
@@ -467,7 +490,7 @@ function race(){
     const bend=Math.sin(route.angle(c.s+35)-route.angle(c.s-35))
     ctx.rotate(Math.sign(bend)*.2)
    }
-   if(state.weather.water>.08&&c.v>40){
+   if(!lightGraphics&&state.weather.water>.08&&c.v>40){
     ctx.save();ctx.globalAlpha=state.weather.water*.52
     for(const side of [-1,1]){
      const mist=ctx.createLinearGradient(0,12,0,52)
@@ -485,7 +508,7 @@ function race(){
     ctx.fillStyle='#23cbff';ctx.beginPath();ctx.moveTo(-3,17);ctx.lineTo(0,29+Math.sin(now*.08)*3);ctx.lineTo(3,17);ctx.fill()
     ctx.fillStyle='white';ctx.fillRect(-1,17,2,6)
    }
-   ctx.shadowColor="#0009";ctx.shadowBlur=4;ctx.shadowOffsetY=3
+   ctx.shadowColor="#0009";ctx.shadowBlur=lightGraphics?0:4;ctx.shadowOffsetY=lightGraphics?0:3
    const carImage=sprites[c.id][sprite]
    if(carImage.complete&&carImage.naturalWidth)ctx.drawImage(carImage,-20,-20,40,40)
    else{ctx.fillStyle=colors[c.id];ctx.fillRect(-8,-16,16,32)}
@@ -526,7 +549,7 @@ function race(){
    }
   }
   ctx.restore()
-  if(pace>.49){
+  if(!lightGraphics&&pace>.49){
    ctx.save();ctx.globalAlpha=Math.min(.65,(pace-.49)*.65)
    ctx.strokeStyle=me.boost?'#61edff':'#fff';ctx.lineWidth=1.5
    ctx.beginPath()
@@ -679,7 +702,7 @@ function refreshResults(){
    const name=raceSpec(c).name
    stage.insertAdjacentHTML('beforeend',`<article class="place pos${i+1}" id="place${i}" style="--team:${colors[c.id]};--delay:${firstReveal?(winners.length-1-i)*.32:0}s">
     <div class="photo"><img src="${portrait(c.id,c.driver)}" alt="${name}"></div>
-    <div class="podCar"><img src="perosnajes/${names[c.id]}/auto.png" alt="Auto de ${nameOf(c.id)}"></div>
+    <div class="podCar"><img src="perosnajes/${names[c.id]}/auto.webp" alt="Auto de ${nameOf(c.id)}"></div>
     <div class="plinth"><span class="medal">${i+1}</span>
     <h2>${name}</h2><small>${nameOf(c.id)}</small>
     <time>${stamp(c.done)}</time></div>

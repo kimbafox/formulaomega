@@ -2,8 +2,9 @@
 function buildCircuit(route,id){
  const canvas=document.createElement('canvas')
  const {width,height}=route
- const resolution=touchMode()?.5:2/3
+ const resolution=lightGraphics?(touchMode()?.35:.45):(touchMode()?.5:2/3)
  canvas.width=Math.round(width*resolution);canvas.height=Math.round(height*resolution)
+ canvas.lightGraphics=lightGraphics
  const g=canvas.getContext('2d'),path=new Path2D()
  g.scale(canvas.width/width,canvas.height/height)
  let seed=878+id
@@ -26,7 +27,7 @@ function buildCircuit(route,id){
  for(let i=0;i<width*height/6260;i++){
   let x=rand()*width,y=rand()*height,r=9+rand()*27
   dot(x+6,y+8,r,'#111d2b62');dot(x,y,r,tree)
-  for(let j=0;j<14;j++){
+  for(let j=0;j<(lightGraphics?5:14);j++){
    let a=j*2.4,d=r*rand()*.75
    dot(x+Math.cos(a)*d,y+Math.sin(a)*d,r*(.24+rand()*.22),j%3?'#071f251f':'#fffac32c')
   }
@@ -66,7 +67,7 @@ function buildCircuit(route,id){
  stroke(100,'#27303a');stroke(94,'#eceadf');stroke(89,'#484e54');stroke(78,'#41474e')
  stroke(48,'#393f46');stroke(39,'#41474e');stroke(27,'#393f46');stroke(19,'#41474e')
  // Fine aggregate on asphalt and grass.
- for(let i=0;i<width*height/98;i++)rect(rand()*width,rand()*height,rand()*2+.4,1,i%2?'#ffffff13':'#0000001b')
+ for(let i=0;i<width*height/(lightGraphics?196:98);i++)rect(rand()*width,rand()*height,rand()*2+.4,1,i%2?'#ffffff13':'#0000001b')
  for(let s=60;s<route.length;s+=245){
   let side=rand()>.5?1:-1,p=route.pose(s,side*69)
   if(Math.cos(route.angle(s-40)-route.angle(s+40))<.985)continue

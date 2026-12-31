@@ -77,6 +77,11 @@ header,footer{height:clamp(66px,10vh,100px);border-bottom:1px solid #ffffff22}fo
 #stats .meter{mask-image:repeating-linear-gradient(90deg,black 0 calc(100% / 14 - 2px),transparent calc(100% / 14 - 2px) calc(100% / 14))}
 .pilotName small{display:block;font-size:9px;letter-spacing:1px;color:#a7b8cc}
 .board .rank{padding:4px 0}.garage .hero>img{max-height:26vh;object-fit:contain}
+.graphicsButton{padding:10px 12px;border:1px solid #9eb5ce80;border-radius:6px;background:#0d1a2dea;font-size:12px}
+.graphicsButton[aria-pressed=true]{color:#08121a;background:var(--accent)}
+.menuGraphics{width:100%;margin-top:4px}
+.raceGraphics{position:absolute;top:3%;right:calc(2% + 55px);min-height:43px;pointer-events:auto}
+.touch .raceGraphics{display:none}
 .garage .num{font-size:min(18vw,24vh);right:24%}.garage .bars{margin:8px}
 #mobile{display:none}
 .touch{touch-action:none;user-select:none;-webkit-user-select:none}
@@ -86,6 +91,8 @@ header,footer{height:clamp(66px,10vh,100px);border-bottom:1px solid #ffffff22}fo
 #raceInfo{position:absolute;top:8px;left:8px;border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.45;background:#040d1ee6;pointer-events:none}
 #raceInfo b{color:var(--accent)}
 #mobile button{min-height:44px;min-width:44px;background:#0d1a2dea;border:1px solid #9eb5ce80;border-radius:12px;font-size:12px;padding:6px;touch-action:none;-webkit-tap-highlight-color:transparent;transition:none}
+#mobile .mobileGraphics{width:88px;min-width:88px;font-size:10px;line-height:1.1}
+#mobile .graphicsButton[aria-pressed=true]{color:#08121a;background:var(--accent)}
 #mobile button:hover{transform:none;color:white}
 #mobile .held{background:var(--accent)!important;color:#08121a!important;transform:scale(.94)!important}
 .strategy,.pad{position:absolute;display:flex;gap:7px}

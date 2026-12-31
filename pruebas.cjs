@@ -190,7 +190,7 @@ class FakeSocket{
 const browser=vm.createContext({
  document:{getElementById:()=>({getContext:()=>({})})},
  Image:class{constructor(){createdImages.push(this)}},names:['Artika','Bonsay'],WebSocket:FakeSocket,
- location:{protocol:'https:',host:'example.test'},
+ location:{protocol:'https:',host:'example.test'},localStorage:{getItem:()=>null},
  performance:{now:()=>now},setInterval:fn=>(timer=fn,1),
  clearInterval:()=>{cleared=true},console
 })
@@ -257,7 +257,33 @@ const region=vm.runInContext('visibleRegion({x:5,y:8},10,100,100)',browser)
 assert.equal(region.x,0);assert.equal(region.y,0)
 assert.equal(region.width,15);assert.equal(region.height,18)
 assert.equal(vm.runInContext('visibleRegion({x:120,y:20},5,100,100)',browser),null)
+const full=vm.runInContext('canvasSize(3840,2160,false)',browser)
+assert.equal(full.width,1920);assert.equal(full.height,1080)
+const light=vm.runInContext('canvasSize(3840,2160,true)',browser)
+assert.equal(light.width,1280);assert.equal(light.height,720)
+const small=vm.runInContext('canvasSize(800,600,false)',browser)
+assert.equal(small.width,800);assert.equal(small.height,600)
 console.log('Carga diferida, conexión, controles, interpolación y visibilidad OK')
+
+const fs=require('node:fs'),path=require('node:path')
+const assetNames=require('./motor').names
+const assets=['logo.webp']
+for(const [id,name] of assetNames.entries()){
+ const base=path.join('perosnajes',name)
+ assets.push(path.join(base,'auto-y-piloto.webp'),path.join(base,'auto.webp'))
+ for(const sprite of ['avanzando','frenando','izquierda','derecha'])assets.push(path.join(base,'sprites_movimiento',sprite+'.webp'))
+ for(const pilot of drivers[id])assets.push(path.join(base,'pilotos',pilot.name+'.webp'))
+}
+let pngBytes=0,webpBytes=0
+for(const asset of assets){
+ const data=fs.readFileSync(asset)
+ assert.equal(data.toString('ascii',0,4),'RIFF',asset)
+ assert.equal(data.toString('ascii',8,12),'WEBP',asset)
+ webpBytes+=data.length
+ pngBytes+=fs.statSync(asset.replace(/\.webp$/,'.png')).size
+}
+assert(webpBytes<pngBytes/2)
+console.log('Imágenes WebP completas y optimizadas OK')
 
 const loaderScript=require('fs').readFileSync('index.html','utf8').match(/<script>([\s\S]*?)<\/script>/)[1]
 function loaderTest(ready,imageWidth){
