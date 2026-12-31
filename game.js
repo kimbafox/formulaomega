@@ -551,7 +551,7 @@ function compactHud(c,lap,limit,fps){
  const display=c.pit?'Boxes':state.tutorial?'Práctica':'P'+(order().findIndex(x=>x.id===c.id)+1)
  const pit=keys.pit===c.stops+1
  $('raceInfo').innerHTML='<div><b>'+display+' · '+lap+'/'+state.laps+'</b>　'+stamp(Math.max(0,state.time))+'</div>'+
- '<div><b>'+Math.round(c.v)+' km/h</b> · '+(c.auto?'Auto ':'Manual ')+c.g+'ª · '+c.hits+'/10 golpes</div>'+
+ '<div><b>'+Math.round(c.v)+' km/h</b> · '+(c.auto?'Auto ':'Manual ')+c.g+'ª · '+c.hits+'/'+maxHits+' golpes</div>'+
  '<div style="color:'+r.color+'">'+r.name+' · '+Math.floor(c.wear*100)+'% desgaste</div>'+
  '<div>Agua '+Math.floor(wet*100)+'% · '+(wet<.25?'Secos':compounds[preferred(wet)].name)+'</div>'+
  '<div>FPS '+(fps??'--')+' · Ping: '+myConnection()+'</div>'+
@@ -686,7 +686,7 @@ function race(restoredControls){
    }
    if(c.hits){
     ctx.shadowBlur=0;ctx.shadowOffsetY=0
-    for(let j=0;j<c.hits;j++){
+    for(let j=0;j<Math.min(c.hits,9);j++){
      const x=[-5,4,0,-3,5,-2,4,0,-5][j],y=[-1,5,12,3,-2,-13,8,-8,6][j]
      ctx.fillStyle='#181414c9';ctx.fillRect(x-1,y-1,2.6,4)
      ctx.fillStyle='#dad3bd';ctx.fillRect(x,y,1,2)
@@ -789,7 +789,7 @@ function hud(c,fps){
  if(c.pit)warn=c.pit.phase==='service'?'BOXES · '+c.pit.left.toFixed(1)+' s':c.pit.phase==='entry'?'ENTRADA A BOXES':'¡VUELVE A PISTA!'
  $('warning').textContent=warn
  if(mobile)return
- $('speed').innerHTML=`<div class="line"><small>${c.auto?'Auto':'Manual'}</small><small style="color:${c.hits>=7?'salmon':'white'}">Choques ${c.hits}/10</small></div><div class="line"><em>${c.g}</em><div><b>${Math.round(c.v)}</b> km/h</div></div><div class="bar"><div style="width:${Math.max(0,Math.min(100,100*c.v/(c.g===4?raceSpec(c).top:gears[c.g-1].cap)))}%;background:${c.heat?'tomato':'var(--accent)'}"></div></div><div class="line"><span>${c.heat?'E ↑ '+remaining+' s':gears[c.g-1].label}</span><span>${limit<320?'↷ '+limit:'Recta'}</span></div><div class="hints">Q −　 E +　 M · ${c.auto?"Manual":"Auto"}</div><div class="line turbo"><small>Shift · Turbo</small><b style="font-size:16px">${c.cool?Math.ceil(c.cool)+" s":Math.round(c.fuel*20)+"%"}</b></div><div class="bar"><div style="background:#40eaff;width:${c.cool?(20-c.cool)*5:c.fuel*20}%"></div></div>`
+ $('speed').innerHTML=`<div class="line"><small>${c.auto?'Auto':'Manual'}</small><small style="color:${c.hits>=7?'salmon':'white'}">Choques ${c.hits}/${maxHits}</small></div><div class="line"><em>${c.g}</em><div><b>${Math.round(c.v)}</b> km/h</div></div><div class="bar"><div style="width:${Math.max(0,Math.min(100,100*c.v/(c.g===4?raceSpec(c).top:gears[c.g-1].cap)))}%;background:${c.heat?'tomato':'var(--accent)'}"></div></div><div class="line"><span>${c.heat?'E ↑ '+remaining+' s':gears[c.g-1].label}</span><span>${limit<320?'↷ '+limit:'Recta'}</span></div><div class="hints">Q −　 E +　 M · ${c.auto?"Manual":"Auto"}</div><div class="line turbo"><small>Shift · Turbo</small><b style="font-size:16px">${c.cool?Math.ceil(c.cool)+" s":Math.round(c.fuel*20)+"%"}</b></div><div class="bar"><div style="background:#40eaff;width:${c.cool?(20-c.cool)*5:c.fuel*20}%"></div></div>`
  if(!c.pit&&!c.out){
   if(!c.auto)$('speed').insertAdjacentHTML('beforeend','<div class="gearTip">'+(manualBonus(c)?'Aceleración +15 %'+(c.g<4?' · Curva +10 km/h':''):'Marcha sugerida · '+suggested(c.v)+'ª')+'</div>')
   if(c.hits>=5)$('speed').insertAdjacentHTML('afterbegin','<div class="pullTip"><b>Dirección dañada →</b><div class="lane"><i style="left:'+Math.max(1,Math.min(99,50+c.l*1.43))+'%"></i></div>Corrige con A'+(lap<total?' · P para boxes':'')+'</div>')

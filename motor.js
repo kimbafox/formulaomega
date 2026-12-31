@@ -1,5 +1,5 @@
 const names=['Artika','Bonsay','Chambaya','Netherware','Omegacraft','Omeganetics','Protocolo_Omega'],
-maps=['Rusia','China','Espana','Estados_Unidos','Canada','Italia'], laps=40
+maps=['Rusia','China','Espana','Estados_Unidos','Canada','Italia'], laps=40, maxHits=30
 // Each team spends 24 points on straight speed, cornering and acceleration.
 const specs=[
  [8,8,8],[7,10,7],[6,8,10],[10,7,7],[9,9,6],[7,9,8],[9,6,9]
@@ -157,7 +157,7 @@ function step(cars,t,time,dt,inputs,totalLaps=laps,water=0){
  function hit(c){
   if(c.cd>0)return
   c.cd=1.25;c.hits++;c.v*=.55
-  if(c.hits>=10){c.out=true;c.v=0}
+  if(c.hits>=maxHits){c.out=true;c.v=0}
  }
  for(const c of cars){
   if(c.done||c.out)continue
@@ -279,6 +279,6 @@ function step(cars,t,time,dt,inputs,totalLaps=laps,water=0){
   }
  }
 }
-if(typeof module!='undefined')module.exports={track,grid,step,maps,names,laps,specs,compounds,tyreEffect,makeWeather,advanceWeather,cornerSpeed,preferred,steeringPull,manualBonus,upcomingCurve,drivers,raceSpec}
+if(typeof module!='undefined')module.exports={track,grid,step,maps,names,laps,maxHits,specs,compounds,tyreEffect,makeWeather,advanceWeather,cornerSpeed,preferred,steeringPull,manualBonus,upcomingCurve,drivers,raceSpec}
 
 

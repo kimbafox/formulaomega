@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict')
-const {grid:make,step:tick,laps}=require('./motor')
+const {grid:make,step:tick,laps,maxHits}=require('./motor')
 const flat={length:10000,limit:()=>320,pose:(s,l)=>({x:s,y:l,a:0})}
 const [driver]=make([0])
 function run(frames,input,track=flat){
@@ -36,11 +36,18 @@ assert(!driver.done)
 driver.s=40*flat.length-0.1
 run(1,{})
 assert(driver.done)
-for(let n=1;n<=10;n++){
+for(let n=1;n<=30;n++){
  const cars=make([0,1]);cars[0].hits=n-1;cars[1].l=cars[0].l
  tick(cars,flat,1,.01,new Map([[0,{}],[1,{}]]))
- assert.equal(cars[0].hits,n);assert.equal(cars[0].out,n===10)
+ assert.equal(cars[0].hits,n);assert.equal(cars[0].out,n===30)
 }
+for(const n of [10,29,30]){
+ const [car]=make([0])
+ Object.assign(car,{hits:n-1,l:35,v:100})
+ tick([car],flat,1,.01,new Map([[0,{}]]))
+ assert.equal(car.hits,n);assert.equal(car.out,n===30)
+}
+assert.equal(maxHits,30)
 assert.equal(laps,40)
 console.log('Turbo, recarga, marchas, curvas, meta y choques OK')
 
@@ -89,6 +96,15 @@ for(const tyre of [0,1,2]){
  c.s=19999
  tick([c],flat,20,.05,new Map([[0,{pit:2,next,w:true}]]),2)
  assert(c.done&&!c.pit)
+}
+{
+ const [car]=make([0])
+ Object.assign(car,{s:9999,v:100,hits:29})
+ const input=new Map([[0,{pit:1,next:1,w:true}]])
+ tick([car],flat,1,.05,input,2)
+ assert(Math.abs(car.pit.duration-16.05)<1e-9)
+ for(let i=0;i<500;i++)tick([car],flat,2+i*.05,.05,input,2)
+ assert.equal(car.hits,0);assert.equal(car.stops,1);assert.equal(car.out,false)
 }
 const wearRates=[0,1,2].map(tyre=>{
  const c=make([0])[0]
