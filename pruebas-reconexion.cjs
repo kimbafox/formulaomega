@@ -3,11 +3,19 @@ const http=require('node:http')
 const {fork}=require('node:child_process')
 const WebSocket=require('ws')
 
-if(process.argv[2]==='fixture'){
+if(['fixture','spectator-fixture'].includes(process.argv[2])){
  const realNow=Date.now.bind(Date)
  let offset=0
  Date.now=()=>realNow()+offset
  process.on('message',ms=>{offset+=ms;process.send('avanzado')})
+ if(process.argv[2]==='spectator-fixture'){
+  const motor=require('./motor'),grid=motor.grid
+  motor.grid=ids=>{
+   const cars=grid(ids),player=cars.find(car=>car.id===0)
+   if(player)Object.assign(player,{hits:motor.maxHits-1,l:motor.roadHalfWidth+1})
+   return cars
+  }
+ }
  require('./server')
 }else{
  function request(port,data){
@@ -54,8 +62,8 @@ if(process.argv[2]==='fixture'){
    child.send(ms,err=>{if(err)reject(err)})
   })
  }
- async function main(){
-  const child=fork(__filename,['fixture'],{cwd:__dirname,env:{...process.env,PORT:'0'},stdio:['ignore','pipe','pipe','ipc']})
+ async function start(fixture){
+  const child=fork(__filename,[fixture],{cwd:__dirname,env:{...process.env,PORT:'0'},stdio:['ignore','pipe','pipe','ipc']})
   try{
    const port=await new Promise((resolve,reject)=>{
     let output=''
@@ -69,6 +77,12 @@ if(process.argv[2]==='fixture'){
     })
     child.stderr.on('data',chunk=>process.stderr.write(chunk))
    })
+   return {child,port}
+  }catch(err){child.kill();throw err}
+ }
+ async function main(){
+  const {child,port}=await start('fixture')
+  try{
    const created=await request(port,{op:'create'})
    const session={code:created.code,key:created.key,round:created.round}
    for(const laps of [3,5]){
@@ -81,13 +95,21 @@ if(process.argv[2]==='fixture'){
    assert.equal((await request(port,{op:'sync',code:session.code,key:guest.key})).laps,3)
    assert.equal((await request(port,{op:'laps',code:session.code,key:guest.key,id:5})).error,'Duración no disponible')
    assert.equal((await request(port,{...session,op:'laps',id:4})).error,'Duración no disponible')
-   await request(port,{op:'leave',code:session.code,key:guest.key})
    await request(port,{...session,op:'pick',id:0,driver:0,keys:{next:1}})
+   await request(port,{op:'pick',code:session.code,key:guest.key,id:1,driver:0,keys:{next:1}})
    const started=await request(port,{...session,op:'start'})
    assert.equal(started.me,0)
    assert.equal(started.laps,3)
+   assert.equal((await request(port,{op:'sync',code:session.code,key:guest.key})).cars.length,7)
+   await request(port,{op:'leave',code:session.code,key:guest.key})
    const first=await connect(port,session)
    assert.equal(first.data.round,session.round)
+   await new Promise(resolve=>setTimeout(resolve,3200))
+   first.ws.send(JSON.stringify({...session,keys:{w:true,d:true}}))
+   await new Promise(resolve=>setTimeout(resolve,400))
+   const driving=await request(port,{...session,op:'sync'})
+   assert.equal(typeof driving.cars.find(car=>car.id===0).heading,'number')
+   assert(driving.cars.find(car=>car.id===0).s>-24)
    await disconnect(first.ws)
    await advance(child,118000)
    const resumed=await request(port,{...session,op:'sync'})
@@ -109,5 +131,46 @@ if(process.argv[2]==='fixture'){
    console.log('Reconexión, reserva de dos minutos y salida OK')
   }finally{child.kill()}
  }
- main().catch(err=>{console.error(err);process.exitCode=1})
+ async function spectatorTest(){
+  const {child,port}=await start('spectator-fixture')
+  try{
+   const created=await request(port,{op:'create'})
+   const session={code:created.code,key:created.key,round:created.round}
+   await request(port,{...session,op:'pick',id:0,driver:0,keys:{next:1}})
+   await request(port,{...session,op:'start'})
+   const {ws}=await connect(port,session)
+   const eliminated=await new Promise((resolve,reject)=>{
+    const timeout=setTimeout(()=>reject(Error('El piloto no fue eliminado')),7000)
+    ws.on('message',function onMessage(raw){
+     const data=JSON.parse(raw.toString())
+     if(data.cars.some(car=>car.id===0&&car.out)){
+      clearTimeout(timeout);ws.off('message',onMessage);resolve(data)
+     }
+    })
+   })
+   assert(eliminated.cars.some(car=>!car.out&&!car.done))
+   function nextSnapshot(){
+    return new Promise((resolve,reject)=>{
+     const timeout=setTimeout(()=>reject(Error('El observador no recibió datos')),5000)
+     ws.once('message',raw=>{clearTimeout(timeout);resolve(JSON.parse(raw.toString()))})
+    })
+   }
+   ws.send(JSON.stringify({...session,keys:{},watching:true}))
+   const liveStart=await nextSnapshot()
+   await new Promise(resolve=>setTimeout(resolve,350))
+   const liveEnd=await nextSnapshot()
+   assert(liveEnd.time-liveStart.time>.1&&liveEnd.time-liveStart.time<1)
+   const begin=await request(port,{...session,op:'sync',watching:true})
+   await new Promise(resolve=>setTimeout(resolve,350))
+   const watching=await request(port,{...session,op:'sync',watching:true})
+   assert(watching.time-begin.time>.1&&watching.time-begin.time<1)
+   await request(port,{...session,op:'sync',watching:false})
+   await new Promise(resolve=>setTimeout(resolve,250))
+   const unwatched=await request(port,{...session,op:'sync',watching:false})
+   assert(unwatched.time-watching.time>1)
+   await disconnect(ws)
+   console.log('Observador eliminado y simulación en tiempo real OK')
+  }finally{child.kill()}
+ }
+ main().then(spectatorTest).catch(err=>{console.error(err);process.exitCode=1})
 }

@@ -55,7 +55,7 @@ function latency(r){
  const now=Date.now()
  return r.players.map(p=>now-p.last>3000?-1:p.ping??null)
 }
-function request({op,code,key,id,keys,driver=0,round,ping}){
+function request({op,code,key,id,keys,driver=0,round,ping,watching}){
  let r=rooms.get(code),p=r?.players.find(x=>x.key===key)
  if(p&&Date.now()-p.last>reconnectGrace){
   leave(r,p);p=null
@@ -82,6 +82,7 @@ function request({op,code,key,id,keys,driver=0,round,ping}){
   r.laps=id
  }
  p.last=Date.now()
+ p.watching=watching===true&&!!r.cars?.some(c=>c.id===p.id&&c.out)
  if(!p.socket)measure(p,ping)
  if(op==='leave'){leave(r,p);return {}}
  if(op==='pick'&&!r.cars){
@@ -134,10 +135,11 @@ setInterval(()=>{
   if(!r.cars||r.cars.every(c=>c.done||c.out))continue
   // Fast-forward only the AI once all human drivers have finished or retired.
   const humansActive=r.cars.some(c=>!c.done&&!c.out&&r.players.some(p=>p.id===c.id))
-  const ticks=humansActive?steps:20
+  const realtime=humansActive||r.players.some(p=>p.watching&&Date.now()-p.last<3000)
+  const ticks=realtime?steps:20
   const inputs=new Map(r.players.map(p=>[p.id,Date.now()-p.inputAt<850?p.keys:{}]))
   for(let n=0;n<ticks;n++){
-   const elapsed=humansActive?quantum:1/30
+   const elapsed=realtime?quantum:1/30
    r.time+=elapsed
    if(r.time<=0)continue
 
@@ -235,6 +237,7 @@ live.on('connection',ws=>{
    }
    if(player.socket!==ws||round!==room.round)return ws.close()
    player.last=Date.now()
+   player.watching=data.watching===true&&room.cars.some(c=>c.id===player.id&&c.out)
    if(data.keys)applyKeys(player,data.keys)
   }catch{ws.close(1008)}
  })

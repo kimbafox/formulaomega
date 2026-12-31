@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict')
-const {grid:make,step:tick,laps,maxHits}=require('./motor')
+const {grid:make,step:tick,laps,maxHits,damageHits,roadHalfWidth}=require('./motor')
 const flat={length:10000,limit:()=>320,pose:(s,l)=>({x:s,y:l,a:0})}
 const [driver]=make([0])
 function run(frames,input,track=flat){
@@ -36,18 +36,27 @@ assert(!driver.done)
 driver.s=40*flat.length-0.1
 run(1,{})
 assert(driver.done)
-for(let n=1;n<=30;n++){
+for(let n=1;n<=50;n++){
  const cars=make([0,1]);cars[0].hits=n-1;cars[1].l=cars[0].l
  tick(cars,flat,1,.01,new Map([[0,{}],[1,{}]]))
- assert.equal(cars[0].hits,n);assert.equal(cars[0].out,n===30)
+ assert.equal(cars[0].hits,n);assert.equal(cars[0].out,n===50)
 }
-for(const n of [10,29,30]){
+for(const n of [25,49,50]){
  const [car]=make([0])
- Object.assign(car,{hits:n-1,l:35,v:100})
+ Object.assign(car,{hits:n-1,l:roadHalfWidth+1,v:100})
  tick([car],flat,1,.01,new Map([[0,{}]]))
- assert.equal(car.hits,n);assert.equal(car.out,n===30)
+ assert.equal(car.hits,n);assert.equal(car.out,n===50)
 }
-assert.equal(maxHits,30)
+{
+ const [car]=make([0])
+ Object.assign(car,{l:40,v:0})
+ tick([car],flat,1,.01,new Map([[0,{}]]))
+ assert.equal(car.hits,0)
+ assert.equal(car.l,40)
+}
+assert.equal(maxHits,50)
+assert.equal(damageHits,25)
+assert.equal(roadHalfWidth,51)
 assert.equal(laps,40)
 console.log('Turbo, recarga, marchas, curvas, meta y choques OK')
 
@@ -99,11 +108,11 @@ for(const tyre of [0,1,2]){
 }
 {
  const [car]=make([0])
- Object.assign(car,{s:9999,v:100,hits:29})
+ Object.assign(car,{s:9999,v:100,hits:49})
  const input=new Map([[0,{pit:1,next:1,w:true}]])
  tick([car],flat,1,.05,input,2)
- assert(Math.abs(car.pit.duration-16.05)<1e-9)
- for(let i=0;i<500;i++)tick([car],flat,2+i*.05,.05,input,2)
+ assert(Math.abs(car.pit.duration-25.05)<1e-9)
+ for(let i=0;i<700;i++)tick([car],flat,2+i*.05,.05,input,2)
  assert.equal(car.hits,0);assert.equal(car.stops,1);assert.equal(car.out,false)
 }
 const wearRates=[0,1,2].map(tyre=>{
@@ -168,6 +177,15 @@ const {track,maps,cornerSpeed}=require('./motor')
  assert(car.s<previous)
 }
 {
+ const [car]=make([0]),curve={...flat,pose:(s,l)=>({x:s,y:l,a:s/500})}
+ Object.assign(car,{s:0,l:0,v:100})
+ tick([car],curve,1,.05,new Map([[0,{}]]))
+ const heading=car.heading
+ tick([car],curve,2,.05,new Map([[0,{}]]))
+ assert.equal(car.heading,heading)
+ assert(car.l<0)
+}
+{
  const [car]=make([0])
  Object.assign(car,{s:0,l:0,v:250,g:4})
  const bend={...flat,limit:()=>85}
@@ -182,11 +200,11 @@ function drive(hits,input,v=180){
  tick([c],flat,1,.05,new Map([[0,input]]))
  return c
 }
-assert.equal(drive(4,{}).l,0)
-assert.equal(drive(9,{},0).l,0)
-assert(drive(5,{}).l>0)
-assert(drive(9,{}).l>drive(5,{}).l)
-assert(drive(9,{a:true}).l<0)
+assert.equal(drive(24,{}).l,0)
+assert.equal(drive(29,{},0).l,0)
+assert(drive(25,{}).l>0)
+assert(drive(29,{}).l>drive(25,{}).l)
+assert(drive(29,{a:true}).l<0)
 const manual=drive(0,{g:3,w:true}),automatic=drive(0,{w:true})
 assert(Math.abs((manual.v-180)/(automatic.v-180)-1.15)<.001)
 assert.equal(cornerSpeed(manual,180,tyreEffect(manual))-cornerSpeed(automatic,180,tyreEffect(automatic)),10)
@@ -320,6 +338,20 @@ vm.runInContext('updateGamepad()',browser)
 input=controllerSocket.sent[controllerSocket.sent.length-1].keys
 assert.equal(input.w,true);assert.notEqual(input.d,true)
 vm.runInContext('stopLive();resetGamepad()',browser)
+const codeInput={
+ value:'',selectionStart:0,
+ setRangeText(text,start,end){this.value=this.value.slice(0,start)+text+this.value.slice(end);this.selectionStart=start},
+ setSelectionRange(start){this.selectionStart=start},
+ dispatchEvent(){}
+}
+browser.document.body={classList:{add(){}}}
+browser.document.getElementById=id=>id==='code'?codeInput:null
+browser.Event=class{}
+vm.runInContext("editingCode=true;gamepadMenuMove('up')",browser)
+assert.equal(codeInput.value,'0')
+vm.runInContext("gamepadMenuMove('up');gamepadMenuMove('right');gamepadMenuMove('up')",browser)
+assert.equal(codeInput.value,'10')
+vm.runInContext('resetGamepad()',browser)
 const navigation=[]
 browser.gamepadMenuMove=direction=>navigation.push(direction)
 browser.gamepadMenuConfirm=()=>navigation.push('confirm')

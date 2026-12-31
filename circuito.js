@@ -35,7 +35,7 @@ function buildCircuit(route,id){
  }
  // Grandstands and service buildings parallel to the racing line.
  for(let s=0;s<route.length;s+=175){
-  const side=rand()>.5?1:-1,p=route.pose(s,side*126)
+  const side=rand()>.5?1:-1,p=route.pose(s,side*126*roadScale)
   g.save();g.translate(p.x,p.y);g.rotate(p.a+(side<0?Math.PI:0))
   rect(-74,-35,158,82,'#111c2866');rect(-78,-40,156,80,'#b2b8b6')
   rect(-74,-34,148,68,'#1d2b38')
@@ -60,7 +60,7 @@ function buildCircuit(route,id){
  }
  for(let [x,y] of route.pts)path.lineTo(x,y)
  path.closePath();g.lineJoin='round'
- function stroke(w,color,dash=[]){g.strokeStyle=color;g.lineWidth=w;g.setLineDash(dash);g.stroke(path)}
+ function stroke(w,color,dash=[]){g.strokeStyle=color;g.lineWidth=w*roadScale;g.setLineDash(dash);g.stroke(path)}
  stroke(173,'#17222b77');stroke(166,'#d9e2e5');stroke(162,'#2c3544');stroke(158,accent,[38,38])
  stroke(149,sand);stroke(134,'#394954');stroke(131,'#619489');stroke(124,'#fff',[1,12])
  stroke(118,'#243347');stroke(115,'#f0eee3');stroke(115,'#ce3638',[14,14])
@@ -69,7 +69,7 @@ function buildCircuit(route,id){
  // Fine aggregate on asphalt and grass.
  for(let i=0;i<width*height/(lightGraphics?196:98);i++)rect(rand()*width,rand()*height,rand()*2+.4,1,i%2?'#ffffff13':'#0000001b')
  for(let s=60;s<route.length;s+=245){
-  let side=rand()>.5?1:-1,p=route.pose(s,side*69)
+  let side=rand()>.5?1:-1,p=route.pose(s,side*69*roadScale)
   if(Math.cos(route.angle(s-40)-route.angle(s+40))<.985)continue
   g.save();g.translate(p.x,p.y);g.rotate(p.a+(side>0?Math.PI:0))
   rect(-40,-5,80,10,'#0c1627');rect(-39,-4,3,8,accent)
@@ -83,10 +83,10 @@ function buildCircuit(route,id){
  }
  let p=route.pose(0)
  g.save();g.translate(p.x,p.y);g.rotate(p.a)
- for(let i=0;i<3;i++)for(let j=0;j<18;j++)rect(i*5-7.5,j*5-45,5,5,(i+j)%2?'#fff':'#14151a')
+ for(let i=0;i<3;i++)for(let j=0;j<18*roadScale;j++)rect(i*5-7.5,j*5-45*roadScale,5,5,(i+j)%2?'#fff':'#14151a')
  g.restore()
  // Pit apron and two rows of service bays beside the finish straight.
- g.save();g.translate(p.x,p.y);g.rotate(p.a)
+ g.save();g.translate(p.x,p.y);g.rotate(p.a);g.translate(0,pitOffset)
  rect(0,55,228,103,'#202836');rect(2,57,224,98,'#66717b')
  rect(0,46,228,12,'#525962');rect(23,47,182,6,'#ffba2b')
  for(let j=0;j<2;j++)for(let i=0;i<4;i++){

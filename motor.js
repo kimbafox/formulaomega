@@ -1,5 +1,6 @@
 const names=['Artika','Bonsay','Chambaya','Netherware','Omegacraft','Omeganetics','Protocolo_Omega'],
-maps=['Rusia','China','Espana','Estados_Unidos','Canada','Italia'], laps=40, maxHits=30, minCornerSpeed=180
+maps=['Rusia','China','Espana','Estados_Unidos','Canada','Italia'], laps=40, maxHits=50, damageHits=25, minCornerSpeed=180,
+roadScale=1.5, roadHalfWidth=34*roadScale, pitOffset=roadHalfWidth-34
 // Each team spends 24 points on straight speed, cornering and acceleration.
 const specs=[
  [8,8,8],[7,10,7],[6,8,10],[10,7,7],[9,9,6],[7,9,8],[9,6,9]
@@ -95,8 +96,8 @@ function tyreEffect(c,water=0){
   abrasion:dry?1:1+2.5*penalty}
 }
 function steeringPull(c){
- if(c.hits<5||c.pit||c.out||c.done)return 0
- return (4+2.5*(c.hits-5))*Math.min(1,c.v/210)
+ if(c.hits<damageHits||c.pit||c.out||c.done)return 0
+ return (4+2.5*(c.hits-damageHits))*Math.min(1,c.v/210)
 }
 function manualBonus(c){
  return !c.auto&&c.g===suggested(c.v)
@@ -171,7 +172,7 @@ function step(cars,t,time,dt,inputs,totalLaps=laps,water=0){
   c.recovery=Math.max(0,c.recovery-dt)
   const lap=Math.floor(Math.max(0,c.s)/t.length)+1
   const canPit=lap<totalLaps
-  c.request=canPit&&(k?k.pit===c.stops+1:((c.tyre<3?water>.29:c.tyre===3?water<.19||water>.69:water<.59)||c.hits>=6||c.wear>.75+(.02*c.id)))
+  c.request=canPit&&(k?k.pit===c.stops+1:((c.tyre<3?water>.29:c.tyre===3?water<.19||water>.69:water<.59)||c.hits>=damageHits+1||c.wear>.75+(.02*c.id)))
   c.next=k?(compounds[k.next]?k.next:c.tyre):(water>=.25?preferred(water):totalLaps-lap<=8?0:totalLaps-lap<=13?1:2)
   // Measure the gap around the finish line too. Keep a short boost when pulling out.
   const following=c.v>85&&limit>240&&cars.some(b=>{
@@ -259,7 +260,7 @@ function step(cars,t,time,dt,inputs,totalLaps=laps,water=0){
    const angle=c.heading-t.pose(c.s,0).a
    c.s+=distance*Math.cos(angle)
    c.l+=distance*Math.sin(angle)
-   if(Math.abs(c.l)>34){hit(c);c.l=Math.sign(c.l)*20}
+   if(Math.abs(c.l)>roadHalfWidth){hit(c);c.l=Math.sign(c.l)*20*roadScale}
   }else c.s+=distance
   if(c.request&&c.s>=lap*t.length){
    const used=new Set(cars.filter(b=>b.pit).map(b=>b.pit.slot))
@@ -267,7 +268,7 @@ function step(cars,t,time,dt,inputs,totalLaps=laps,water=0){
    while(used.has(slot))slot++
    const duration=3+.45*c.hits
    c.s=lap*t.length;c.request=false;c.heading=null
-   c.pit={line:c.s,x:0,slot,box:49+43*(slot%4),side:82+46*Math.floor(slot/4),
+   c.pit={line:c.s,x:0,slot,box:49+43*(slot%4),side:82+pitOffset+46*Math.floor(slot/4),
     from:c.l,phase:'entry',left:duration,duration,tyre:c.next}
   }
   if(c.s>=totalLaps*t.length)c.done=time
@@ -280,11 +281,11 @@ function step(cars,t,time,dt,inputs,totalLaps=laps,water=0){
   if(a.heading!==null)p.a=a.heading
   if(Math.abs(x*Math.cos(p.a)+y*Math.sin(p.a))<32&&Math.abs(y*Math.cos(p.a)-x*Math.sin(p.a))<15){
    hit(a);hit(b)
-   let m=Math.max(-24,Math.min(24,(a.l+b.l)/2)),side=a.l>b.l?9:-9
+   let m=Math.max(-roadHalfWidth+10,Math.min(roadHalfWidth-10,(a.l+b.l)/2)),side=a.l>b.l?9:-9
    a.l=m+side;b.l=m-side
   }
  }
 }
-if(typeof module!='undefined')module.exports={track,grid,step,maps,names,laps,maxHits,minCornerSpeed,specs,compounds,tyreEffect,makeWeather,advanceWeather,cornerSpeed,preferred,steeringPull,manualBonus,upcomingCurve,drivers,raceSpec}
+if(typeof module!='undefined')module.exports={track,grid,step,maps,names,laps,maxHits,damageHits,minCornerSpeed,roadScale,roadHalfWidth,pitOffset,specs,compounds,tyreEffect,makeWeather,advanceWeather,cornerSpeed,preferred,steeringPull,manualBonus,upcomingCurve,drivers,raceSpec}
 
 
