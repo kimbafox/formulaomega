@@ -1,6 +1,6 @@
 const names=['Artika','Bonsay','Chambaya','Netherware','Omegacraft','Omeganetics','Protocolo_Omega'],
 maps=['Rusia','China','Espana','Estados_Unidos','Canada','Italia'], laps=40, maxHits=50, damageHits=25, minCornerSpeed=180,
-roadScale=1.95, roadHalfWidth=35*roadScale, pitOffset=45*(roadScale-1)
+roadScale=2.15, roadHalfWidth=39*roadScale, pitOffset=45*(roadScale-1)
 // Each team spends 24 points on straight speed, cornering and acceleration.
 const specs=[
  [8,8,8],[7,10,7],[6,8,10],[10,7,7],[9,9,6],[7,9,8],[9,6,9]

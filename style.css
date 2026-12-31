@@ -111,7 +111,7 @@ body.gamepadNav :focus{outline:3px solid white;outline-offset:3px}.gamepadHint{f
 #mobile .mobileGraphics{width:88px;min-width:88px;font-size:10px;line-height:1.1}
 #mobile .graphicsButton[aria-pressed=true]{color:#08121a;background:var(--accent)}
 #mobile button:hover{transform:none;color:white}
-#mobile .held{background:var(--accent)!important;color:#08121a!important;transform:scale(.94)!important}
+#mobile .held:not(.tyreKey){background:var(--accent)!important;color:#08121a!important;transform:scale(.94)!important}
 .strategy,.pad{position:absolute;display:flex;gap:7px}
 .strategy{top:8px;right:62px}
 .touch .exit{top:8px;right:8px;height:44px}
@@ -125,6 +125,13 @@ body.gamepadNav :focus{outline:3px solid white;outline-offset:3px}.gamepadHint{f
 #mobile .gasKey{background:#15734fee;color:#dcffec;border-color:#5dfbb0}
 #mobile .stopKey{background:#942b37ed;border-color:#fc8387}
 #mobile .boostKey{background:#103d63ef;color:#74e2ff;border-color:#53c9ff;min-width:120px}
+#mobile .repairKey{width:44px;height:44px;padding:0;color:#ffd285;background:#382c1ceb;border-color:#deaa56}
+#mobile .repairKey[aria-pressed=true]{background:#ffca68;color:#201404;border-color:white}
+#mobile .repairKey svg{pointer-events:none}
+#mobile .tyreKey{width:44px;height:44px;padding:0;border-color:currentColor;background:#0a1222f5}
+#mobile .tyreKey svg{width:27px;height:27px;pointer-events:none}
+#mobile .tyreKey.held{background:#26364a!important;outline:2px solid white}
+@media(max-width:380px){#mobile .boostKey{min-width:96px}}
 #mobile .driftKey{background:#533974ef;color:#f0d7ff;border-color:#d6a4ff;min-width:120px}
 .touch .warning{top:27%;white-space:nowrap;font-size:15px;border-radius:6px}
 @media(max-width:650px){

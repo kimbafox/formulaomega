@@ -56,7 +56,7 @@ for(const n of [25,49,50]){
 }
 assert.equal(maxHits,50)
 assert.equal(damageHits,25)
-assert.equal(roadHalfWidth,68.25)
+assert(Math.abs(roadHalfWidth-83.85)<.001)
 assert.equal(laps,40)
 for(const [speed,gear] of [[100,1],[110,1],[111,2],[180,2],[185,2],[186,3],[260,3],[261,4],[340,4]])assert.equal(gearForLimit(speed),gear)
 console.log('Turbo, recarga, marchas, curvas, meta y choques OK')

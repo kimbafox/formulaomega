@@ -78,7 +78,7 @@ function buildCircuit(route,id){
  }
  function stroke(w,color,dash=[]){
   g.strokeStyle=color;g.lineWidth=w*roadScale;g.setLineDash(dash);g.stroke(path)
-  if(w<78||w===173)return
+  if(w<70||w===173)return
   g.lineCap=dash.length?'butt':'round'
   for(const bend of bends){
    g.lineWidth=w*roadScale+2*bend.extra
@@ -90,7 +90,10 @@ function buildCircuit(route,id){
  stroke(173,'#17222b77');stroke(166,'#d9e2e5');stroke(162,'#2c3544');stroke(158,accent,[38,38])
  stroke(149,sand);stroke(134,'#394954');stroke(131,'#619489');stroke(124,'#fff',[1,12])
  stroke(118,'#243347');stroke(115,'#f0eee3');stroke(115,'#ce3638',[14,14])
- stroke(100,'#27303a');stroke(94,'#eceadf');stroke(89,'#484e54');stroke(78,'#41474e')
+ stroke(100,'#27303a');stroke(94,'#eceadf');stroke(89,'#484e54')
+ // The inner edge of the amber stripe is the lateral collision threshold.
+ const playable=2*roadHalfWidth/roadScale
+ stroke(playable+1.5,'#bc995e');stroke(playable,'#41474e')
  stroke(48,'#393f46');stroke(39,'#41474e');stroke(27,'#393f46');stroke(19,'#41474e')
  // Fine aggregate on asphalt and grass.
  for(let i=0;i<width*height/(lightGraphics?196:98);i++)rect(rand()*width,rand()*height,rand()*2+.4,1,i%2?'#ffffff13':'#0000001b')

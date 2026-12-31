@@ -2,6 +2,8 @@ const $=id=>document.getElementById(id),ui=$('ui'),world=$('world'),ctx=world.ge
 const colors=['#4ce0ff','#21efda','#b2ed33','#ff5148','#edd8ae','#e2e8fa','#ff8935']
 const labels=['Rusia','China','España','Estados Unidos','Canadá','Italia']
 const icons={
+ tyre:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M12 2l-1 2.5 M19 5l-2.5 1 M22 12l-2.5-1 M19 19l-1-2.5 M12 22l1-2.5 M5 19l2.5-1 M2 12l2.5 1 M5 5l1 2.5',
+ repair:'M21 6.5a6 6 0 0 1-7.7 7.1L6 21a2.3 2.3 0 0 1-3.2-3.2l7.4-7.4A6 6 0 0 1 17.5 3l-4 4 3.5 3.5z',
  play:'M6 3L21 12L6 21Z',group:'M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2 M12 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0 M18 7v8m-4-4h8',
  join:'M14 3h7v18h-7M2 12h14m-5-5 5 5-5 5',right:'M9 5l7 7-7 7',left:'M15 5l-7 7 7 7',
  full:'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',sound:'M3 9h4l5-5v16l-5-5H3z M16 8q4 4 0 8M19 5q7 7 0 14',mute:'M3 9h4l5-5v16l-5-5H3zM16 9l6 6m0-6-6 6',key:'M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M7 15h10',exit:'M5 5l14 14M5 19 19 5'}
@@ -825,10 +827,13 @@ const touchMode=()=>matchMedia('(any-pointer:coarse)').matches||navigator.maxTou
 function mobilePanel(){
  const button=(key,label,cls='')=>'<button type="button" class="'+cls+'" data-control="'+key+'">'+label+'</button>'
  return '<div id="mobile"><div id="raceInfo"></div><div class="strategy">'+
- button('board','Tabla')+button('t','Gomas')+button('p','Boxes')+button('m','Modo')+'</div>'+
+ button('board','Tabla')+button('m','Modo')+'</div>'+
  '<div class="pad leftPad"><div id="manualKeys" hidden>'+button('q','−')+button('e','+')+'</div><div>'+
  button('a','◀','steer')+button('d','▶','steer')+'</div></div>'+
- '<div class="pad rightPad"><div>'+button(' ','Derrape','driftKey')+'</div><div>'+button('shift','Turbo','boostKey')+'</div><div>'+
+ '<div class="pad rightPad"><div>'+button(' ','Derrape','driftKey')+'</div><div>'+
+ '<button type="button" class="tyreKey" data-control="t" aria-label="Elegir neumáticos" style="color:'+compounds[1].color+'">'+icon('tyre')+'</button>'+
+ '<button type="button" class="repairKey" data-control="p" aria-label="Pedir boxes">'+icon('repair')+'</button>'+
+ button('shift','Turbo','boostKey')+'</div><div>'+
  button('s','Freno','stopKey')+button('w','Gas','gasKey')+'</div></div></div>'
 }
 function layoutKey(){
@@ -878,7 +883,6 @@ function editLayout(){
  m.strokeStyle='#bed0dc';m.lineWidth=8
  m.stroke(new Path2D('M70 170 Q20 145 70 88 L210 36 Q260 26 266 69 L280 102 Q376 91 354 155 Q350 180 280 175 Z'))
  m.fillStyle='#41edff';m.fillRect(172,162,22,22)
- root.querySelector('[data-control=t]').textContent='↻ Medios'
  root.querySelector('[data-control=m]').textContent='Manual'
  let selected=root.querySelector('.gasKey'),drag
  function refresh(){
@@ -888,7 +892,7 @@ function editLayout(){
   selected.classList.add('selectedKey')
   slider.value=Math.round((layout[selected.dataset.control]?.size||1)*100)
   tools.querySelector('output').textContent=slider.value+'%'
-  tools.querySelector('strong').textContent='Arrastra · '+selected.textContent+' · '+layoutKey()
+  tools.querySelector('strong').textContent='Arrastra · '+(selected.textContent||(selected.dataset.control==='t'?'Gomas':'Boxes'))+' · '+layoutKey()
  }
  function setPosition(x,y){
   draft[layoutKey()][selected.dataset.control]={x:x/innerWidth,y:y/innerHeight,size:slider.value/100}
@@ -995,8 +999,15 @@ function compactHud(c,lap,limit,fps){
  label('board',state.tutorial?'Guía':'Tabla')
  label('m',keys.g?'Auto':'Manual')
  $('manualKeys').hidden=!keys.g
- label('t','↻ '+compounds[keys.next].name)
- label('p',c.pit?'En boxes':pit?'Cancelar':'Boxes')
+ const tyreButton=document.querySelector('.tyreKey'),nextTyre=compounds[keys.next]
+ if(tyreButton.dataset.compound!==nextTyre.name){
+  tyreButton.dataset.compound=nextTyre.name
+  tyreButton.style.color=nextTyre.color
+  tyreButton.setAttribute('aria-label','Próximos neumáticos: '+nextTyre.name+'. Cambiar compuesto')
+ }
+ const repair=document.querySelector('.repairKey')
+ repair.setAttribute('aria-label',c.pit?'En boxes':pit?'Cancelar parada':'Pedir boxes')
+ repair.setAttribute('aria-pressed',String(!!c.pit||pit))
  label('shift','Turbo '+(c.cool?Math.ceil(c.cool)+' s':Math.round(c.fuel*20)+'%'))
 }
 function startPanel(){
