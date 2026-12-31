@@ -12,6 +12,19 @@ header,footer{height:clamp(66px,10vh,100px);border-bottom:1px solid #ffffff22}fo
 #gamepadStatus{margin-top:10px;color:#b2c0d3;font-size:12px}
 body.gamepadNav :focus{outline:3px solid white;outline-offset:3px}.gamepadHint{font-size:12px;max-width:340px}
 .spectator{min-height:100svh;padding:20px 4%;background:#080f1c}.spectatorHead{display:flex;align-items:center;justify-content:space-between;gap:16px}.spectatorHead h2{margin:8px 0}.spectatorActions{display:flex;align-items:center;gap:10px}.spectatorActions .action{width:auto;min-width:190px;height:48px;padding:0 20px;justify-content:center}.spectatorContent{display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:20px;align-items:start}.spectatorContent canvas{width:100%;height:auto;border:1px solid #ffffff44;border-radius:8px}.spectatorContent h3{margin:4px 0}.spectatorContent .rank{font-size:13px}
+.selectionTimer{margin:5px 0;color:#ffda80;font-size:13px}
+.selectionTimer:empty{display:none}
+.lobbyLayout{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(270px,1fr);gap:20px;align-items:start;width:min(1100px,90vw);text-align:left}
+.lobbyLayout h3{margin:0 0 8px}.lobbyMap{display:block;width:100%;max-width:760px;height:auto;border:1px solid #ffffff40;border-radius:8px}
+.lobbyLayout .roster{display:flex;flex-direction:column;gap:5px;max-height:42vh;overflow:auto}
+.rosterCard{display:flex;align-items:center;gap:9px;min-height:64px;padding:5px;background:#101722;border-left:3px solid var(--team,#65768a);font-size:13px}
+.rosterCard>div{flex:1;min-width:0}.rosterCard small{display:block;margin:4px 0;font-size:10px;letter-spacing:1px}
+.rosterPortrait{width:42px;height:52px;object-fit:cover;object-position:top;border-radius:4px}.rosterCar{width:95px;max-height:55px;object-fit:contain}
+.rosterCard.waiting{color:#b2c0d3}.rosterCard .pingBadge{font-size:10px}
+.raceControls{margin-top:8px;padding-top:6px;border-top:1px solid #ffffff35;font-size:10px;line-height:1.55;color:#c5d4e4}
+.raceControls b{display:block;color:white;text-transform:uppercase;letter-spacing:1px}.raceControls kbd{padding:1px 3px;font-size:10px}
+.finishCountdown{margin-top:5px;color:#ffda80;font-weight:bold;font-size:12px}
+@media(max-width:800px){.lobbyLayout{grid-template-columns:1fr}.lobbyLayout .roster{max-height:35vh}.rosterCar{width:80px}}
 @media(max-width:800px){.spectatorHead{align-items:flex-start;flex-direction:column}.spectatorHead h2{font-size:22px}.spectatorContent{grid-template-columns:1fr}.spectatorActions .action{height:44px}.spectatorContent .rank{padding:4px 0}}
 .hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 2px 5px #000;font-variant-numeric:tabular-nums}.hud section,.board{background:#060e1ee8;border:1px solid #ffffff24;padding:14px 18px;border-radius:8px;position:absolute}.board{left:2%;top:3%;min-width:205px;font-size:14px}.rank{display:flex;align-items:center;gap:9px;padding:6px 0}.rank strong{margin-left:auto}.rank i{width:4px;height:14px}.clock{top:3%;left:50%;transform:translateX(-50%);text-align:center}.clock b{display:block;font:italic bold 26px monospace}.speed{bottom:4%;right:2%;width:235px}.speed b{font:italic 1000 42px Arial}.speed em{color:var(--accent);font-size:40px;font-weight:1000}.bar{height:5px;background:#445268;margin:8px 0}.bar div{height:100%;background:var(--accent)}.warning{position:absolute;left:50%;top:23%;transform:translateX(-50%);text-align:center;font:bold italic 20px Arial;color:#ffe470;background:#111a;padding:9px}.warning:empty{display:none}.exit{pointer-events:auto;position:absolute;right:2%;top:3%;background:#0a1122cf}.result{position:fixed;inset:0;display:grid;place-items:center;background:#030916bb}.panel{width:min(92vw,420px)}#mini{position:absolute;left:2%;bottom:3%;width:210px;background:#080e1cca;border-radius:9px}
 @media(max-width:800px){.home{display:flex;flex-direction:column-reverse;justify-content:center;gap:12px}.hero{width:min(95%,55vh)}.num{font-size:40vw}.logo{width:190px;display:block;margin:0 auto 15px}.menu{width:min(100%,370px)}.status,footer .row,.extra{display:none}.action{height:49px}.carousel{gap:12px}.carousel div{min-width:135px}.bars{margin:8px}header{font-size:10px;letter-spacing:1px}.board{transform:scale(.68);transform-origin:top left}.clock{left:62%;min-width:130px;transform:translateX(-50%) scale(.75);transform-origin:top}.speed{transform:scale(.72);transform-origin:bottom right}#mini{width:130px}.warning{top:32%;font-size:16px}.tag{font-size:10px}}
@@ -112,6 +125,7 @@ body.gamepadNav :focus{outline:3px solid white;outline-offset:3px}.gamepadHint{f
 #mobile .gasKey{background:#15734fee;color:#dcffec;border-color:#5dfbb0}
 #mobile .stopKey{background:#942b37ed;border-color:#fc8387}
 #mobile .boostKey{background:#103d63ef;color:#74e2ff;border-color:#53c9ff;min-width:120px}
+#mobile .driftKey{background:#533974ef;color:#f0d7ff;border-color:#d6a4ff;min-width:120px}
 .touch .warning{top:27%;white-space:nowrap;font-size:15px;border-radius:6px}
 @media(max-width:650px){
  .strategy{top:60px;right:8px;display:grid;grid-template-columns:1fr 1fr;gap:4px}
@@ -174,3 +188,7 @@ body.gamepadNav :focus{outline:3px solid white;outline-offset:3px}.gamepadHint{f
 @media(max-width:650px){.ceremony{padding:24px 6px}.ceremony .event{font-size:9px;letter-spacing:1px;gap:6px}.photo{width:77%}.pos1 .photo{width:88%}.plinth{padding-top:8px}.plinth small{display:block;letter-spacing:0;min-height:21px}.plinth time{margin-top:3px}.again{flex-direction:column;gap:0}.again .action{min-height:49px}#personal{font-size:13px}.place:only-child{width:65%}}
 @media(max-height:540px) and (orientation:landscape){#podium{width:80vw}.ceremony{justify-content:flex-start}.plinth{padding-bottom:calc(5px + var(--rise)*.5)}}
 @media(prefers-reduced-motion:reduce){.place,.podCar,#confetti i{animation:none}}
+
+.pingBadge{white-space:nowrap;letter-spacing:0;text-transform:none;font-weight:700}
+.pingBadge.good{color:#68efaf}.pingBadge.fair{color:#ffcf61}.pingBadge.slow,.pingBadge.offline{color:#ff887f}
+.pingBadge:before{content:"";display:inline-block;width:6px;height:6px;background:currentColor;border-radius:50%;margin-right:4px;vertical-align:middle}

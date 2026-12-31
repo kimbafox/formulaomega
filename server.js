@@ -21,10 +21,22 @@ const routes=new Map(maps.map(name=>{
 }))
 const tracks=Array.from(routes.values(),csv=>track(csv))
 const routeTags=new Map(Array.from(routes,([path,csv])=>[path,'"'+crypto.createHash('sha256').update(csv).digest('hex')+'"']))
-const rooms=new Map(),port=Number(process.env.PORT||4878),reconnectGrace=120000
+const rooms=new Map(),port=Number(process.env.PORT||4878),reconnectGrace=120000,selectionTime=40000,finishTime=50000,maxSpectators=20,maxParticipants=27
+const racers=r=>r.players.filter(p=>!p.spectator)
+const settled=c=>c.done||c.out||c.timedOut
+const finishLeft=r=>r.finishDeadline==null||r.cars.every(settled)&&!r.cars.some(c=>c.timedOut)?null:Math.max(0,r.finishDeadline-Date.now())
+function expireSelections(r){
+ if(r.solo||r.cars)return
+ const now=Date.now()
+ for(const p of r.players)if(!p.spectator&&p.id===null&&now>=p.selectUntil)p.spectator=true
+}
+function canWatch(r,p){
+ return !!r.cars&&(p.spectator||r.cars.some(c=>c.id===p.id&&c.out))
+}
 function restartIfReady(r){
- if(!r.players.length||!r.cars||!r.players.every(p=>p.ready))return
- const lineup=r.lineup.filter(c=>r.bots||r.players.some(p=>p.id===c.id))
+ const drivers=racers(r)
+ if(!drivers.length||!r.cars||!drivers.every(p=>p.ready))return
+ const lineup=r.lineup.filter(c=>r.bots||drivers.some(p=>p.id===c.id))
  r.cars=grid(lineup.map(c=>c.id))
  r.cars.forEach((c,i)=>{
   c.driver=lineup[i].driver
@@ -33,11 +45,12 @@ function restartIfReady(r){
  for(const p of r.players){p.ready=false;p.keys={}}
  r.round++
  r.time=-3
+ r.finishDeadline=null
  r.weather=makeWeather(r.tutorial)
 }
 function leave(r,p){
  p.socket?.terminate()
- if(!r.bots&&r.cars)r.cars=r.cars.filter(c=>c.id!==p.id||c.done||c.out)
+ if(!r.bots&&r.cars)r.cars=r.cars.filter(c=>c.id!==p.id||settled(c))
  r.players.splice(r.players.indexOf(p),1)
  if(!r.players.length)rooms.delete(r.code)
  else restartIfReady(r)
@@ -51,9 +64,9 @@ function measure(p,ms){
   p.ping=Math.max(1,Math.round(p.ping==null?ms:p.ping*.65+ms*.35))
  }
 }
-function latency(r){
+function latency(players){
  const now=Date.now()
- return r.players.map(p=>now-p.last>3000?-1:p.ping??null)
+ return players.map(p=>now-p.last>3000?-1:p.ping??null)
 }
 function request({op,code,key,id,keys,driver=0,round,ping,watching}){
  let r=rooms.get(code),p=r?.players.find(x=>x.key===key)
@@ -61,28 +74,31 @@ function request({op,code,key,id,keys,driver=0,round,ping,watching}){
   leave(r,p);p=null
   if(!rooms.has(code))r=null
  }
+ if(r)expireSelections(r)
  if(op==='tutorial'||op==='solo'||op==='create'){
   do{code=crypto.randomBytes(3).toString('hex').toUpperCase()}while(rooms.has(code))
   r={code,round:1,bots:true,laps:op==='tutorial'?2:40,weather:makeWeather(op==='tutorial'),solo:op!=='create',tutorial:op==='tutorial',map:crypto.randomInt(6),players:[],time:-3}
   rooms.set(code,r)
  }else if(op==='join'){
   if(!r||r.solo)throw Error('Sala no encontrada')
-  if(r.cars||r.players.length>=7)throw Error('Sala llena o en carrera')
+  if(r.cars&&r.players.filter(x=>x.spectator).length>=maxSpectators)throw Error('Sala llena de espectadores')
+  if(!r.cars&&(racers(r).length>=7||r.players.length>=maxParticipants))throw Error('Sala llena')
  }else if(!p)throw Error('Sesión cerrada')
  if(['tutorial','solo','create','join'].includes(op)){
-  p={key:crypto.randomUUID(),id:null,keys:{}}
+  p={key:crypto.randomUUID(),id:null,keys:{},spectator:op==='join'&&!!r.cars,selectUntil:Date.now()+selectionTime}
   r.players.push(p)
  }
+ if(p.spectator&&!['join','sync','leave'].includes(op))throw Error('Solo puedes observar esta carrera')
  if(op==='bots'){
-  if(r.solo||r.cars||p!==r.players[0]||typeof id!=='boolean')throw Error('Solo el anfitrión puede cambiar los rivales')
+  if(r.solo||r.cars||p!==racers(r)[0]||typeof id!=='boolean')throw Error('Solo el anfitrión puede cambiar los rivales')
   r.bots=id
  }
  if(op==='laps'){
-  if(r.tutorial||r.cars||p!==r.players[0]||![3,5,10,20,40].includes(id))throw Error('Duración no disponible')
+  if(r.tutorial||r.cars||p!==racers(r)[0]||![3,5,10,20,40].includes(id))throw Error('Duración no disponible')
   r.laps=id
  }
  p.last=Date.now()
- p.watching=watching===true&&!!r.cars?.some(c=>c.id===p.id&&c.out)
+ p.watching=watching===true&&canWatch(r,p)
  if(!p.socket)measure(p,ping)
  if(op==='leave'){leave(r,p);return {}}
  if(op==='pick'&&!r.cars){
@@ -92,14 +108,15 @@ function request({op,code,key,id,keys,driver=0,round,ping,watching}){
   p.driver=driver
   p.id=id;p.tyre=[0,1,2,3,4].includes(keys?.next)?keys.next:1
  }
- if(op==='change'&&!r.cars)p.id=null
- if((op==='start'||r.solo&&p.id!==null)&&!r.cars&&p===r.players[0]){
-  const ids=r.players.map(x=>x.id)
+ if(op==='change'&&!r.cars){p.id=null;p.selectUntil=Date.now()+selectionTime}
+ if(op==='start'&&(r.cars||p!==racers(r)[0]))throw Error('Solo el anfitrión puede iniciar la carrera')
+ if((op==='start'||r.solo&&p.id!==null)&&!r.cars&&p===racers(r)[0]){
+  const active=racers(r),ids=active.map(x=>x.id)
   if(ids.includes(null))throw Error('Faltan pilotos por elegir')
   r.cars=grid(r.tutorial||!r.bots?ids:[...ids,...[0,1,2,3,4,5,6].filter(i=>!ids.includes(i))])
-  const used=new Set(r.players.map(x=>drivers[x.id][x.driver].name))
+  const used=new Set(active.map(x=>drivers[x.id][x.driver].name))
   for(const c of r.cars){
-   const owner=r.players.find(x=>x.id===c.id)
+   const owner=active.find(x=>x.id===c.id)
    c.tyre=c.next=owner?.tyre??(c.id%3)
    const team=drivers[c.id]
    const available=team.filter(d=>!used.has(d.name))
@@ -110,19 +127,20 @@ function request({op,code,key,id,keys,driver=0,round,ping,watching}){
  if(r.cars&&!r.lineup)r.lineup=r.cars.map(({id,driver,tyre})=>({id,driver,tyre}))
  if(op==='rematch'&&round===r.round){
   const me=r.cars?.find(c=>c.id===p.id)
-  if(!me||(!me.done&&!me.out))throw Error('Termina la carrera antes de pedir revancha')
+  if(!me||!settled(me))throw Error('Termina la carrera antes de pedir revancha')
   p.ready=!p.ready
   restartIfReady(r)
  }
- if(keys&&(!round||round===r.round)){
+ if(keys&&!p.spectator&&(!round||round===r.round)){
   if(!p.socket)applyKeys(p,keys)
  }
  const {water,rain,left,next}=r.weather
- return {pings:latency(r),round:r.round,ready:r.players.filter(x=>x.ready).map(x=>x.id),bots:r.bots,laps:r.laps,weather:{water,rain,left,next},code:r.code,key:p.key,tutorial:r.tutorial,solo:r.solo,map:r.map,me:p.id,host:r.players[0]===p,players:r.players.map(x=>x.id),pilots:r.players.map(x=>x.id===null?null:drivers[x.id][x.driver].name),cars:r.cars,time:r.time}
+ const active=racers(r)
+ return {pings:latency(active),round:r.round,ready:active.filter(x=>x.ready).map(x=>x.id),bots:r.bots,laps:r.laps,finishLeft:finishLeft(r),weather:{water,rain,left,next},code:r.code,key:p.key,tutorial:r.tutorial,solo:r.solo,map:r.map,me:p.id,spectator:p.spectator,roomFull:r.players.length>=maxParticipants,selectionLeft:!r.solo&&!p.spectator&&p.id===null?Math.max(0,p.selectUntil-Date.now()):null,host:active[0]===p,players:active.map(x=>x.id),pilots:active.map(x=>x.id===null?null:drivers[x.id][x.driver].name),roster:active.map(x=>({id:x.id,driver:x.id===null?null:x.driver})),cars:r.cars,time:r.time}
 }
 // Simulate fixed steps independently of network round trips and timer jitter.
 const quantum=1/60
-let last=performance.now(),debt=0
+let last=performance.now(),debt=0,snapshotDebt=0
 setInterval(()=>{
  const now=performance.now()
  debt=Math.min(.25,debt+(now-last)/1000)
@@ -132,12 +150,17 @@ setInterval(()=>{
  debt-=steps*quantum
  for(const r of rooms.values()){
   for(const p of [...r.players])if(Date.now()-p.last>reconnectGrace)leave(r,p)
-  if(!r.cars||r.cars.every(c=>c.done||c.out))continue
+  expireSelections(r)
+  if(!r.cars||r.cars.every(settled))continue
+  if(r.finishDeadline!=null&&Date.now()>=r.finishDeadline){
+   for(const c of r.cars)if(!settled(c)){c.timedOut=true;c.v=0}
+   continue
+  }
   // Fast-forward only the AI once all human drivers have finished or retired.
-  const humansActive=r.cars.some(c=>!c.done&&!c.out&&r.players.some(p=>p.id===c.id))
-  const realtime=humansActive||r.players.some(p=>p.watching&&Date.now()-p.last<3000)
+  const humansActive=r.cars.some(c=>!settled(c)&&r.players.some(p=>p.id===c.id))
+  const realtime=humansActive||r.finishDeadline!=null||r.players.some(p=>p.watching&&Date.now()-p.last<3000)
   const ticks=realtime?steps:20
-  const inputs=new Map(r.players.map(p=>[p.id,Date.now()-p.inputAt<850?p.keys:{}]))
+  const inputs=new Map(racers(r).map(p=>[p.id,Date.now()-p.inputAt<850?p.keys:{}]))
   for(let n=0;n<ticks;n++){
    const elapsed=realtime?quantum:1/30
    r.time+=elapsed
@@ -145,9 +168,13 @@ setInterval(()=>{
 
    advanceWeather(r.weather,elapsed)
    step(r.cars,tracks[r.map],r.time,elapsed,inputs,r.laps,r.weather.water)
-   if(!humansActive&&r.cars.every(c=>c.done||c.out))break
+   if(r.finishDeadline==null&&r.cars.filter(c=>c.done).length>=3)r.finishDeadline=Date.now()+finishTime
+   if(!realtime&&(r.finishDeadline!=null||r.cars.every(settled)))break
   }
  }
+ // Publish once per three physics ticks. Avoid independent timer drift.
+ snapshotDebt+=steps
+ if(snapshotDebt>=3){snapshotDebt%=3;broadcastRooms()}
 },1000/60)
 function notModified(req,res,etag){
  res.setHeader('Cache-Control','public, max-age=0, must-revalidate')
@@ -237,23 +264,24 @@ live.on('connection',ws=>{
    }
    if(player.socket!==ws||round!==room.round)return ws.close()
    player.last=Date.now()
-   player.watching=data.watching===true&&room.cars.some(c=>c.id===player.id&&c.out)
-   if(data.keys)applyKeys(player,data.keys)
+   player.watching=data.watching===true&&canWatch(room,player)
+   if(data.keys&&!player.spectator)applyKeys(player,data.keys)
   }catch{ws.close(1008)}
  })
 })
 setInterval(()=>{
  for(const ws of live.clients)if(ws.readyState===1)ws.probe?.()
 },1500)
-setInterval(()=>{
+function broadcastRooms(){
  for(const r of rooms.values()){
   if(!r.cars)continue
   const targets=r.players.filter(p=>p.socket?.readyState===1&&p.socket.bufferedAmount<8192)
   if(!targets.length)continue
   const {water,rain,left,next}=r.weather
-  const snapshot=JSON.stringify({round:r.round,time:r.time,weather:{water,rain,left,next},
-   players:r.players.map(p=>p.id),pings:latency(r),cars:r.cars},(k,v)=>
+  const active=racers(r)
+  const snapshot=JSON.stringify({round:r.round,time:r.time,finishLeft:finishLeft(r),weather:{water,rain,left,next},
+   players:active.map(p=>p.id),pings:latency(active),cars:r.cars},(k,v)=>
     typeof v==='number'&&k!=='done'?Math.round(v*1000)/1000:v)
   for(const p of targets)p.socket.send(snapshot)
  }
-},50)
+}

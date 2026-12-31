@@ -2,7 +2,8 @@
 function buildCircuit(route,id){
  const canvas=document.createElement('canvas')
  const {width,height}=route
- const resolution=lightGraphics?(touchMode()?.35:.45):(touchMode()?.5:2/3)
+ // Keep the previous pixel budget even on the longer tracks.
+ const resolution=Math.min(1,6000/width)*(lightGraphics?(touchMode()?.35:.45):(touchMode()?.5:2/3))
  canvas.width=Math.round(width*resolution);canvas.height=Math.round(height*resolution)
  canvas.lightGraphics=lightGraphics
  const g=canvas.getContext('2d'),path=new Path2D()
@@ -83,7 +84,8 @@ function buildCircuit(route,id){
  }
  let p=route.pose(0)
  g.save();g.translate(p.x,p.y);g.rotate(p.a)
- for(let i=0;i<3;i++)for(let j=0;j<18*roadScale;j++)rect(i*5-7.5,j*5-45*roadScale,5,5,(i+j)%2?'#fff':'#14151a')
+ const rows=Math.round(18*roadScale),tile=90*roadScale/rows
+ for(let i=0;i<3;i++)for(let j=0;j<rows;j++)rect(i*5-7.5,j*tile-45*roadScale,5,tile+.2,(i+j)%2?'#fff':'#14151a')
  g.restore()
  // Pit apron and two rows of service bays beside the finish straight.
  g.save();g.translate(p.x,p.y);g.rotate(p.a);g.translate(0,pitOffset)

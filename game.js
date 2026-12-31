@@ -31,8 +31,14 @@ function controlName(key){
  return inputMode==='gamepad'?(names[key]||key):key
 }
 function inputHints(){
- return inputMode==='gamepad'?'<kbd>R2</kbd> Acelerar <kbd>L2</kbd> Frenar <kbd>Stick</kbd> Dirección <kbd>×</kbd> Turbo <kbd>L1 / R1</kbd> Marchas <kbd>△</kbd> Boxes':
-  '<kbd>W</kbd> Acelerar <kbd>S</kbd> Frenar <kbd>A</kbd><kbd>D</kbd> Dirección <kbd>Shift</kbd> Turbo <kbd>Q / E</kbd> Marchas <kbd>M</kbd> Auto'
+ return inputMode==='gamepad'?'<kbd>R2</kbd> Acelerar <kbd>L2</kbd> Frenar <kbd>Stick</kbd> Dirección <kbd>○</kbd> Derrape <kbd>×</kbd> Turbo <kbd>L1 / R1</kbd> Marchas <kbd>△</kbd> Boxes':
+  '<kbd>W</kbd> Acelerar <kbd>S</kbd> Frenar <kbd>A</kbd><kbd>D</kbd> Dirección <kbd>Espacio</kbd> Derrape <kbd>Shift</kbd> Turbo <kbd>Q / E</kbd> Marchas <kbd>M</kbd> Auto'
+}
+function raceControls(){
+ const rows=inputMode==='gamepad'?
+  [['R2 / L2','Acelerar / frenar'],['Stick / cruceta','Dirección'],['○','Derrape'],['×','Turbo'],['L1 / R1','Marchas'],['Options','Auto / manual'],['□ / △','Neumáticos / boxes']]:
+  [['W / S','Acelerar / frenar'],['A / D','Dirección'],['Espacio','Derrape'],['Shift','Turbo'],['Q / E','Marchas'],['M','Auto / manual'],['T / P','Neumáticos / boxes']]
+ return '<div class="raceControls"><b>Controles</b>'+rows.map(([key,tip])=>'<div><kbd>'+key+'</kbd> '+tip+'</div>').join('')+'</div>'
 }
 function useInput(mode){
  if(inputMode===mode)return
@@ -104,7 +110,7 @@ function gamepadMenuBack(){
  if(editingCode){editingCode=false;notice('Edición de código cerrada');return}
  if($('help').open){$('help').close();return}
  if(loading)return
- if(screenMode==='spectate'){spectatorResults();return}
+ if(screenMode==='spectate'){if(state.spectator)home();else spectatorResults();return}
  if(screenMode==='select'){mapPage();showMapTrack()}
  else if(screenMode==='lobby')roomAction('change')
  else if(screenMode!=='home')home()
@@ -149,7 +155,43 @@ function updateGamepad(){
  }
  gamepadIndex=pad.index;gamepadButtons=current;gamepadDirections=directions
 }
+// Keep simulation time separate from packet arrival time. Never change game physics here.
+let motionHistory=[],displayTime=null
+function rememberFrame(data){
+ const prev=motionHistory.at(-1)
+ if(prev&&data.time<=prev.time)return
+ if(prev&&data.time-prev.time>.35){motionHistory=[];displayTime=null}
+ motionHistory.push({time:data.time,cars:data.cars})
+ if(motionHistory.length>8)motionHistory.shift()
+}
+function motionFrame(cars,dt,now){
+ const latest=motionHistory.at(-1)
+ if(!latest||latest.cars!==cars||latest.time<0)return cars
+ const age=Math.max(0,(now-liveAt)/1000)
+ const target=latest.time+Math.min(.12,age)-.055
+ if(displayTime==null||Math.abs(target-displayTime)>.3)displayTime=target
+ else displayTime=Math.min(latest.time+.08,displayTime+dt*Math.max(.88,Math.min(1.12,1+(target-displayTime-dt)*3)))
+ const after=motionHistory.findIndex(f=>f.time>=displayTime)
+ const before=after>0?motionHistory[after-1]:null
+ const next=motionHistory[after]
+ return cars.map(c=>{
+  if(c.out||c.done||c.timedOut||c.pit)return c
+  if(after<0){
+   const distance=Math.min(.08,displayTime-latest.time)*c.v*1.04
+   const angle=c.heading==null?0:c.heading-route.pose(c.s,0).a
+   return {...c,s:c.s+distance*Math.cos(angle),l:Math.max(-roadHalfWidth,Math.min(roadHalfWidth,c.l+distance*Math.sin(angle)))}
+  }
+  const b=next.cars.find(x=>x.id===c.id),a=before?.cars.find(x=>x.id===c.id)
+  if(!b||b.pit||a?.pit)return c
+  if(!a)return {...c,s:b.s,l:b.l,heading:b.heading}
+  const f=(displayTime-before.time)/(next.time-before.time)
+  const delta=b.heading-a.heading
+  const heading=b.heading==null||a.heading==null?b.heading:a.heading+Math.atan2(Math.sin(delta),Math.cos(delta))*f
+  return {...c,s:a.s+(b.s-a.s)*f,l:a.l+(b.l-a.l)*f,heading}
+ })
+}
 function stopLive(){
+ motionHistory=[];displayTime=null
  clearInterval(liveTimer);liveTimer=null
  const ws=live;live=null;liveAt=0;lastInputAt=0;lastInput=''
  if(ws)ws.close()
@@ -187,6 +229,8 @@ function startLive(){
     try{data=JSON.parse(e.data)}catch(err){console.error('Respuesta de carrera inválida',err);ws.close();return}
     if(data.round!==round){ws.close();return}
     liveAt=lastResponse=performance.now();connectionRestored()
+    if(data.time<state.time)return
+    rememberFrame(data)
     Object.assign(state,data)
     if(watchingRace())sendLiveInput()
    }
@@ -200,9 +244,14 @@ function connection(ping){
  if(ping==null)return 'Midiendo…'
  return (ping<100?'Buena':ping<200?'Regular':'Débil')+' · '+ping+' ms'
 }
+function pingBadge(ms){
+ const quality=ms==null?'wait':ms<0?'offline':ms<100?'good':ms<200?'fair':'slow'
+ return '<span class="pingBadge '+quality+'">'+connection(ms)+'</span>'
+}
 function myConnection(){
  if(!state||performance.now()-lastResponse>3000)return 'Reconectando…'
- return connection(state.pings?.[state.players.indexOf(state.me)])
+ if(state.spectator)return pingBadge(httpPing)
+ return pingBadge(state.pings?.[state.players.indexOf(state.me)])
 }
 function smoothCars(cars,shown,dt){
  const f=1-Math.exp(-dt*30)
@@ -337,15 +386,19 @@ async function enter(op){
  try{
   const data=await send(op);if(token!==epoch)return
   state=data;saveSession();mapPage()
-  poll(token)
   if(!await loadTrack(token))return
-  showMapTrack()
+  state=await send('sync');if(token!==epoch)return
+  if(state.spectator){if(state.cars)spectate();else spectatorWaiting()}
+  else if(state.cars)race()
+  else if(state.me!==null)lobby()
+  else{showMapTrack();updateLobby()}
+  poll(token)
  }catch(e){if(token===epoch){notice(e.message);if(state)home()}}
  finally{if(token===epoch)loading=false}
 }
 function mapPage(){
  screenMode='map'
- shell(`<div class="center"><small>${state.tutorial?'Tutorial':state.solo?'Carrera individual':'Sala '+state.code}　 /　 Circuito aleatorio</small><h1>${labels[state.map]}</h1><div class="tag" id="lapMenu">${lapMenu()}</div><div id="preview"></div><button class="action primary" id="next" disabled onclick="selectPage()">Cargando pista…</button></div>`)
+ shell(`<div class="center"><small>${state.tutorial?'Tutorial':state.solo?'Carrera individual':'Sala '+state.code}　 /　 Circuito aleatorio</small><h1>${labels[state.map]}</h1><div class="tag" id="lapMenu">${lapMenu()}</div><p class="selectionTimer"></p><div id="preview"></div><button class="action primary" id="next" disabled onclick="selectPage()">Cargando pista…</button></div>`)
 }
 async function loadTrack(token){
  road=null
@@ -407,10 +460,15 @@ function selectCompound(id){
 }
 function selectPage(){
  screenMode='select'
- shell(`<div class="center"><small>${labels[state.map]}　 ·　 ${state.tutorial?'Tutorial':state.solo?'Individual':'Sala '+state.code} · <span class="lapCount">${state.laps}</span> vueltas</small><h2>Elige tu piloto</h2><div class="garage">${hero()}${stats()}</div><div class="ready"><div class="rubberChoice"><div id="rubbers" role="group" aria-label="Neumáticos de salida"></div><div id="tyreInfo"></div></div><button class="action primary" id="pick" onclick="roomAction('pick')">Elegir</button></div><div id="taken" class="muted"></div></div>`);selectCompound(keys.next??1);updateLobby();loadSprites(state.tutorial?[index]:undefined)
+ shell(`<div class="center"><small>${labels[state.map]}　 ·　 ${state.tutorial?'Tutorial':state.solo?'Individual':'Sala '+state.code} · <span class="lapCount">${state.laps}</span> vueltas</small><h2>Elige tu piloto</h2><p class="selectionTimer"></p><div class="garage">${hero()}${stats()}</div><div class="ready"><div class="rubberChoice"><div id="rubbers" role="group" aria-label="Neumáticos de salida"></div><div id="tyreInfo"></div></div><button class="action primary" id="pick" onclick="roomAction('pick')">Elegir</button></div><div id="taken" class="muted"></div></div>`);selectCompound(keys.next??1);updateLobby();loadSprites(state.tutorial?[index]:undefined)
 }
 function lobby(){
- screenMode='lobby';shell(`<div class="center"><small>Comparte el código de sala</small><h1>${state.code}</h1><p>${labels[state.map]} · <span class="lapCount">${state.laps}</span> vueltas </p><div id="bots"></div><div class="roster" id="roster"></div><p id="wait"></p><button id="start" class="action primary" onclick="roomAction('start')">Iniciar carrera</button><button class="link" onclick="roomAction('change')">Cambiar piloto</button></div>`);updateLobby()
+ screenMode='lobby';shell(`<div class="center"><small>Comparte el código de sala</small><h1>${state.code}</h1><p>${labels[state.map]} · <span class="lapCount">${state.laps}</span> vueltas </p><div id="bots"></div><div class="lobbyLayout"><div id="lobbyMap"></div><div><h3>Pilotos</h3><div class="roster" id="roster"></div></div></div><p id="wait"></p><button id="start" class="action primary" onclick="roomAction('start')">Iniciar carrera</button><button class="link" onclick="roomAction('change')">Cambiar piloto</button></div>`);road.className='lobbyMap';$('lobbyMap').append(road);updateLobby()
+}
+function spectatorWaiting(){
+ screenMode='spectatorWait';world.style.display='none'
+ shell(`<div class="center"><small>Sala ${state.code} · Espectador</small><h2>Esperando la carrera</h2><p>No elegiste piloto a tiempo. Podrás observar cuando comience.</p><div id="lobbyMap"></div><p id="wait"></p><button class="action" onclick="home()">Salir al menú</button></div>`)
+ road.className='lobbyMap';$('lobbyMap').append(road);updateLobby()
 }
 async function setBots(enable){
  if(loading)return
@@ -425,6 +483,7 @@ async function setBots(enable){
 function portrait(id,n){return 'perosnajes/'+names[id]+'/pilotos/'+drivers[id][n].name+'.webp'}
 function updateLobby(){
  if(!state)return
+ document.querySelectorAll('.selectionTimer').forEach(el=>el.textContent=state.selectionLeft===null?'':'Elige piloto en '+Math.ceil(state.selectionLeft/1000)+' s o pasarás a espectador')
  if(screenMode==='map'){
   const el=$('lapMenu'),signature=state.laps+'-'+state.host+'-'+state.bots
   if(el.dataset.signature!==signature){
@@ -447,10 +506,12 @@ function updateLobby(){
    $('bots').dataset.signature=signature
    $('bots').innerHTML=state.host?[true,false].map(v=>'<button aria-pressed="'+(v===state.bots)+'" onclick="setBots('+v+')">'+(v?'Completar con IA':'Solo jugadores')+'</button>').join(''):(state.bots?'Completar con IA':'Solo jugadores')
   }
-  $('roster').innerHTML=state.players.map((id,i)=>`<span style="color:${colors[id]||'white'}">${id===null?'Eligiendo…':state.pilots[i]+' · '+nameOf(id)} ${id===state.me?'(Tú)':''}${i===0?' ★':''} <small>Conexión: ${connection(state.pings?.[i])}</small></span>`).join('')
+  $('roster').innerHTML=state.roster.map(({id,driver},i)=>id===null?'<div class="rosterCard waiting">Eligiendo piloto…</div>':
+   `<div class="rosterCard" style="--team:${colors[id]}"><img class="rosterPortrait" src="${portrait(id,driver)}" alt=""><div><b>${state.pilots[i]}${id===state.me?' · Tú':''}${i===0?' ★':''}</b><small>${nameOf(id)}</small><div>${pingBadge(state.pings?.[i])}</div></div><img class="rosterCar" src="perosnajes/${names[id]}/auto.webp" alt="Auto de ${nameOf(id)}"></div>`).join('')
   $('start').style.display=state.host?'flex':'none';$('start').disabled=state.players.includes(null)
   $('wait').textContent=state.host?'Puedes iniciar cuando todos hayan elegido.':'Esperando al anfitrión…'
  }
+ if(screenMode==='spectatorWait')$('wait').textContent=state.players.length?'Esperando al anfitrión…':state.roomFull?'La sala está llena de espectadores. Alguien debe salir para que entre un piloto.':'No quedan pilotos. Un jugador nuevo puede entrar a la sala para iniciarla.'
 }
 let version=0
 async function roomAction(op){
@@ -475,9 +536,12 @@ async function poll(token){
      const {cars,time,weather,players,pings,...metadata}=data
      Object.assign(state,metadata)
     }else state=data
-    if(newRound&&data.cars)startRematch()
+    if(data.spectator&&!['spectate','spectatorWait'].includes(screenMode)){
+     if(data.cars)spectate();else spectatorWaiting()
+    }
+    else if(newRound&&data.cars){if(data.spectator)spectate();else startRematch()}
     else if(finished)refreshResults()
-    else if(data.cars&&!['race','spectate'].includes(screenMode))race()
+    else if(data.cars&&!['race','spectate'].includes(screenMode)){if(data.spectator)spectate();else race()}
     else updateLobby()
    }
   }
@@ -552,9 +616,11 @@ async function restoreSession(saved){
     if(selected>=0)driver=selected
    }
    if(!await loadTrack(token))return
-   if(data.cars)race(savedControls(saved))
-   else if(data.me!==null)lobby()
-   else{mapPage();showMapTrack()}
+   state=await send('sync');if(token!==epoch)return
+   if(state.spectator){if(state.cars)spectate();else spectatorWaiting()}
+   else if(state.cars)race(savedControls(saved))
+   else if(state.me!==null)lobby()
+   else{mapPage();showMapTrack();updateLobby()}
    saveSession();syncFailures=0;connectionRestored();poll(token)
    notice('Sesión recuperada')
    return
@@ -570,7 +636,7 @@ async function restoreSession(saved){
  }
 }
 let practice,miniPath
-function lesson(c,lap){
+function lesson(c,lap,recommended){
  const progress=Math.max(0,c.s/route.length-1)
  if(lap===1){
   if(c.v>40)practice.add('W')
@@ -587,7 +653,8 @@ function lesson(c,lap){
  return '<small>Tutorial · '+lap+' / 2</small><h3>'+(lap===1?'Conducción':'Caja y turbo')+'</h3>'+
  steps.map(([key,tip])=>'<div class="task '+(practice.has(key)?'ok':'')+'"><kbd>'+controlName(key)+'</kbd> '+tip+(practice.has(key)?' ✓':'')+'</div>').join('')+
  '<div class="bar"><div style="width:'+Math.min(100,Math.max(0,100*(lap===1?c.s/route.length:progress)))+'%"></div></div><div class="tip">'+
- (done?'¡Bien! Completa la vuelta.':lap===1?'Dirige el auto por la pista y evita los bordes.':inputMode==='gamepad'?'Usa L1 y R1 para cambiar.':'También puedes usar 1, 2, 3 y 4.')+'</div>'
+ (done?'¡Bien! Completa la vuelta.':lap===1?'Dirige el auto por la pista y evita los bordes.':inputMode==='gamepad'?'Usa L1 y R1 para cambiar.':'También puedes usar 1, 2, 3 y 4.')+
+ ' Marcha recomendada para la próxima curva o recta: '+recommended+'ª.</div>'
 }
 function drawRain(now,w,h,weather){
  const {water,rain}=weather
@@ -613,9 +680,9 @@ function mobilePanel(){
  const button=(key,label,cls='')=>'<button type="button" class="'+cls+'" data-control="'+key+'">'+label+'</button>'
  return '<div id="mobile"><div id="raceInfo"></div><div class="strategy">'+
  button('board','Tabla')+button('t','Gomas')+button('p','Boxes')+button('m','Modo')+graphicsButton('mobileGraphics')+'</div>'+
- '<div class="pad leftPad"><div>'+button('q','−')+button('e','+')+button(' ','Derrape')+'</div><div>'+
+ '<div class="pad leftPad"><div>'+button('q','−')+button('e','+')+'</div><div>'+
  button('a','◀','steer')+button('d','▶','steer')+'</div></div>'+
- '<div class="pad rightPad"><div>'+button('shift','Turbo','boostKey')+'</div><div>'+
+ '<div class="pad rightPad"><div>'+button(' ','Derrape','driftKey')+'</div><div>'+button('shift','Turbo','boostKey')+'</div><div>'+
  button('s','Freno','stopKey')+button('w','Gas','gasKey')+'</div></div></div>'
 }
 function bindTouch(){
@@ -656,6 +723,8 @@ function compactHud(c,lap,limit,fps){
  const pit=keys.pit===c.stops+1
  $('raceInfo').innerHTML='<div><b>'+display+' · '+lap+'/'+state.laps+'</b>　'+stamp(Math.max(0,state.time))+'</div>'+
  '<div><b>'+Math.round(c.v)+' km/h</b> · '+(c.auto?'Auto ':'Manual ')+c.g+'ª · '+c.hits+'/'+maxHits+' golpes</div>'+
+ '<div>Marcha recomendada: '+gearForLimit(limit)+'ª</div>'+
+ (state.finishLeft==null?'':'<div>'+finishCountdown()+'</div>')+
  '<div style="color:'+r.color+'">'+r.name+' · '+Math.floor(c.wear*100)+'% desgaste</div>'+
  '<div>Agua '+Math.floor(wet*100)+'% · '+(wet<.25?'Secos':compounds[preferred(wet)].name)+'</div>'+
  '<div>FPS '+(fps??'--')+' · Ping: '+myConnection()+'</div>'+
@@ -701,7 +770,7 @@ function race(restoredControls){
   pace+=((me.v/380+(me.boost?.22:0))-pace)*(1-Math.exp(-dt*5))
   const zoom=baseZoom*(1-.26*pace)
   const shake=Math.max(0,me.cd-1)*26
-  let cars=smoothCars(state.cars,shown,dt)
+  let cars=smoothCars(motionFrame(state.cars,dt,now),shown,dt)
   let player=cars.find(c=>c.id===state.me),p=route.pose(player.s,player.l)
   let a=player.heading??route.angle(player.s+7,35)
   cam=cam??a;cam+=Math.atan2(Math.sin(a-cam),Math.cos(a-cam))*(1-Math.exp(-dt*14))
@@ -741,7 +810,7 @@ function race(restoredControls){
   }
   ctx.globalAlpha=1
   for(const c of cars){
-   if(c.out||c.done)continue
+   if(c.out||c.done||c.timedOut)continue
    let q=route.pose(c.s,c.l),self=c.id===me.id
    if(!self&&!inView(q,p,viewRadius))continue
    ctx.save();ctx.translate(q.x,q.y);ctx.rotate((c.heading??q.a)+Math.PI/2)
@@ -830,10 +899,10 @@ function race(restoredControls){
     ctx.beginPath();ctx.arc(W/2+Math.cos(i*7)*boom*(65+i*3),carY+Math.sin(i*7)*boom*(65+i*3),zoom*(3+i%9),0,7);ctx.fill()
    }ctx.globalAlpha=1
   }
-  if(gain){gain.gain.value=muted||me.out||me.done?0:.065;osc.frequency.value=me.stun?39:52+Math.min(140,me.v/gears[me.g-1].cap*140)}
+  if(gain){gain.gain.value=muted||me.out||me.done||me.timedOut?0:.065;osc.frequency.value=me.stun?39:52+Math.min(140,me.v/gears[me.g-1].cap*140)}
   if(now>refresh){hud(me,fps);refresh=now+100}
-  if(me.done||boom>1){
-   if(me.out&&state.cars.some(c=>!c.out&&!c.done))spectate()
+  if(me.done||me.timedOut||boom>1){
+   if(me.out&&state.cars.some(c=>!c.out&&!c.done&&!c.timedOut))spectate()
    else{finished=true;results()}
    return
   }
@@ -842,9 +911,10 @@ function race(restoredControls){
  requestAnimationFrame(frame)
 }
 function stamp(t){return pad(Math.floor(t/60))+':'+pad(Math.floor(t%60))+'.'+pad(Math.floor(t*100)%100)}
+function finishCountdown(){return state.finishLeft>0?'Meta cierra en '+Math.ceil(state.finishLeft/1000)+' s':'Tiempo agotado'}
 function order(){return [...state.cars].sort((a,b)=>Number(a.out)-Number(b.out)||(a.done||Infinity)-(b.done||Infinity)||b.s-a.s)}
 function ranks(){
- return order().map((c,i)=>`<div class="rank" style="color:${c.id===state.me?'var(--accent)':'white'}">${i+1}<i style="background:${colors[c.id]}"></i><span class="pilotName">${raceSpec(c).name}<small>${nameOf(c.id)}${!state.solo&&state.players.includes(c.id)?' · '+(c.id===state.me?myConnection():performance.now()-lastResponse>3000?'Sin datos':connection(state.pings?.[state.players.indexOf(c.id)])):''}</small></span><strong>${c.out?'FUERA':c.pit?'BOX':c.done?stamp(c.done):c.id===state.me?'TÚ':state.players.includes(c.id)?'':'IA'}</strong></div>`).join('')
+ return order().map((c,i)=>`<div class="rank" style="color:${c.id===state.me?'var(--accent)':'white'}">${i+1}<i style="background:${colors[c.id]}"></i><span class="pilotName">${raceSpec(c).name}<small>${nameOf(c.id)}${!state.solo&&state.players.includes(c.id)?' · '+(c.id===state.me?myConnection():performance.now()-lastResponse>3000?'Sin datos':pingBadge(state.pings?.[state.players.indexOf(c.id)])):''}</small></span><strong>${c.out?'FUERA':c.timedOut?'NO TERMINÓ':c.pit?'BOX':c.done?stamp(c.done):c.id===state.me?'TÚ':state.players.includes(c.id)?'':'IA'}</strong></div>`).join('')
 }
 function tyrePanel(c,finalLap){
  const r=compounds[c.tyre],next=compounds[keys.next??c.tyre],p=c.pit
@@ -872,20 +942,20 @@ function conditions(c){
 }
 function spectate(){
  const me=state.cars.find(c=>c.id===state.me)
- if(!me?.out||!state.cars.some(c=>!c.out&&!c.done)){notice('No hay pilotos en carrera para observar');return}
+ if(!state.spectator&&(!me?.out||!state.cars.some(c=>!c.out&&!c.done&&!c.timedOut))){notice('No hay pilotos en carrera para observar');return}
  finished=false;screenMode='spectate';keys={};document.onvisibilitychange=null
  world.style.display='none'
  if(gain)gain.gain.value=0
- ui.innerHTML=`<div class="spectator"><div class="spectatorHead"><div><small>Eliminado · modo observador</small><h2>${labels[state.map]} · Mapa completo</h2><span id="spectatorTime"></span></div><div class="spectatorActions"><button class="action primary" onclick="spectatorResults()">Ver resultados</button><button class="link" onclick="home()">Salir al menú</button></div></div><div class="spectatorContent"><canvas id="spectatorMap" width="960" height="540" aria-label="Mapa completo con posiciones de los autos"></canvas><div><h3>Posiciones</h3><div id="spectatorRanks"></div></div></div></div>`
- if(!liveTimer)startLive();else sendLiveInput(true)
+ ui.innerHTML=`<div class="spectator"><div class="spectatorHead"><div><small>${state.spectator?'Modo espectador':'Eliminado · modo observador'}</small><h2>${labels[state.map]} · Mapa completo</h2><span id="spectatorTime"></span></div><div class="spectatorActions">${state.spectator?'':'<button class="action primary" onclick="spectatorResults()">Ver resultados</button>'}<button class="link" onclick="home()">Salir al menú</button></div></div><div class="spectatorContent"><canvas id="spectatorMap" width="960" height="540" aria-label="Mapa completo con posiciones de los autos"></canvas><div><h3>Posiciones</h3><div id="spectatorRanks"></div></div></div></div>`
+ startLive()
  const token=epoch,canvas=$('spectatorMap'),g=canvas.getContext('2d')
  let refresh=0
  function frame(now){
- if(token!==epoch||screenMode!=='spectate'||finished)return
+ if(token!==epoch||screenMode!=='spectate'||finished||canvas!==$('spectatorMap'))return
  if(now>=refresh){
   g.drawImage(road,0,0,canvas.width,canvas.height)
   for(const c of state.cars){
-   if(c.out)continue
+   if(c.out||c.timedOut)continue
    const p=route.pose(c.s,c.l),x=p.x*canvas.width/route.width,y=p.y*canvas.height/route.height
    g.beginPath();g.arc(x,y,7,0,Math.PI*2);g.fillStyle=colors[c.id];g.fill()
    g.lineWidth=2;g.strokeStyle='#fff';g.stroke()
@@ -894,7 +964,7 @@ function spectate(){
    g.strokeText(label,x+10,y-5);g.fillText(label,x+10,y-5)
   }
   $('spectatorRanks').innerHTML=ranks()
-  $('spectatorTime').textContent=stamp(Math.max(0,state.time))+' · '+myConnection()
+  $('spectatorTime').innerHTML=stamp(Math.max(0,state.time))+' · '+myConnection()+(state.finishLeft==null?'':' · '+finishCountdown())
   refresh=now+100
  }
  requestAnimationFrame(frame)
@@ -905,10 +975,8 @@ function spectatorResults(){finished=true;results()}
 function hud(c,fps){
  const t=state.time,total=state.laps,lap=Math.min(total,Math.max(1,Math.floor(c.s/route.length)+1))
  const mobile=touchMode(),showBoard=!mobile||$('board').classList.contains('peek')
- const board=state.tutorial?lesson(c,lap):showBoard?'<small>Posiciones</small>'+ranks():''
- if(showBoard)$('board').innerHTML=board
  if(!mobile){
-  $('clock').innerHTML=`<small>Vuelta ${lap} / ${total}</small><b>${stamp(Math.max(0,t))}</b><small>FPS ${fps??'--'} · Ping: ${myConnection()}</small>`
+  $('clock').innerHTML=`<small>Vuelta ${lap} / ${total}</small><b>${stamp(Math.max(0,t))}</b><small>FPS ${fps??'--'} · Ping: ${myConnection()}</small>${state.finishLeft==null?'':'<div class="finishCountdown">'+finishCountdown()+'</div>'}`
   conditions(c)
  }
  const rubber=tyreEffect(c,state.weather.water)
@@ -919,24 +987,28 @@ function hud(c,fps){
   if(c.v>l&&d<.42*c.v+1.04*(c.v*c.v-l*l)/(410*rubber.braking))brakeNow=true
  }
  const turn=upcomingCurve(route,c,rubber)
+ const recommendedSpeed=Math.min(raceSpec(c).top,turn?turn.target:raceSpec(c).top)
+ const board=state.tutorial?lesson(c,lap,gearForLimit(recommendedSpeed)):showBoard?'<small>Posiciones</small>'+ranks():''
+ if(showBoard)$('board').innerHTML=board+(!mobile?raceControls():'')
  const remaining=Math.ceil(18-c.heat)
  let warn=t<0?Math.ceil(-t):t<.65?'¡YA!':c.out?'¡AUTO DESTRUIDO!':c.stun?c.reason+' · '+c.stun.toFixed(1)+' s':c.heat>12?controlName('E')+' · Sube marcha en '+remaining+' s':c.recovery?'CURVA RÁPIDA · PÉRDIDA DE AGARRE':c.drift&&c.slide<.2?'DERRAPE CONTROLADO':c.slide>.15?'DERRAPE · FRENA':brakeNow?'FRENA · '+limit+' km/h':c.draft>.1?'REBUFO +'+Math.round(c.draft*22)+' km/h':''
  if(turn&&t>.65&&!c.out&&!c.stun&&!c.recovery&&c.heat<=12){
   warn=turn.dir+' '+(turn.seconds>.1?turn.seconds.toFixed(1)+' s · ':'')+(brakeNow?'FRENA · ':'')+Math.round(turn.target)+' km/h'
  }
- if(mobile)compactHud(c,lap,limit,fps)
+ if(mobile)compactHud(c,lap,recommendedSpeed,fps)
  else tyrePanel(c,lap===total)
  if(c.pit)warn=c.pit.phase==='service'?'BOXES · '+c.pit.left.toFixed(1)+' s':c.pit.phase==='entry'?'ENTRADA A BOXES':'¡VUELVE A PISTA!'
  $('warning').textContent=warn
  if(mobile)return
  $('speed').innerHTML=`<div class="line"><small>${c.auto?'Auto':'Manual'}</small><small style="color:${c.hits>=damageHits+2?'salmon':'white'}">Choques ${c.hits}/${maxHits}</small></div><div class="line"><em>${c.g}</em><div><b>${Math.round(c.v)}</b> km/h</div></div><div class="bar"><div style="width:${Math.max(0,Math.min(100,100*c.v/(c.g===4?raceSpec(c).top:gears[c.g-1].cap)))}%;background:${c.heat?'tomato':'var(--accent)'}"></div></div><div class="line"><span>${c.heat?controlName('E')+' ↑ '+remaining+' s':gears[c.g-1].label}</span><span>${limit<320?'↷ '+limit:'Recta'}</span></div><div class="hints">${inputMode==='gamepad'?'R2 acelerar · L2 frenar<br>Stick dirigir<br>':''}${controlName('Q')} −　 ${controlName('E')} +　 ${controlName('M')} · ${c.auto?"Manual":"Auto"}</div><div class="line turbo"><small>${controlName('Shift')} · Turbo</small><b style="font-size:16px">${c.cool?Math.ceil(c.cool)+" s":Math.round(c.fuel*20)+"%"}</b></div><div class="bar"><div style="background:#40eaff;width:${c.cool?(20-c.cool)*5:c.fuel*20}%"></div></div>`
  if(!c.pit&&!c.out){
-  if(!c.auto)$('speed').insertAdjacentHTML('beforeend','<div class="gearTip">'+(manualBonus(c)?'Aceleración +15 %'+(c.g<4?' · Curva +10 km/h':''):'Marcha sugerida · '+suggested(c.v)+'ª')+'</div>')
+  $('speed').insertAdjacentHTML('beforeend','<div class="gearTip">Marcha recomendada: '+gearForLimit(recommendedSpeed)+'ª · '+(turn?'curva':'recta')+'</div>')
+  if(!c.auto&&manualBonus(c))$('speed').insertAdjacentHTML('beforeend','<div class="gearTip">Aceleración +15 %'+(c.g<4?' · Curva +10 km/h':'')+'</div>')
   if(c.hits>=damageHits)$('speed').insertAdjacentHTML('afterbegin','<div class="pullTip"><b>Dirección dañada →</b><div class="lane"><i style="left:'+Math.max(1,Math.min(99,50+c.l*50/roadHalfWidth))+'%"></i></div>Corrige con '+(inputMode==='gamepad'?'stick izquierdo':'A')+(lap<total?' · '+controlName('P')+' para boxes':'')+'</div>')
  }
  const m=$('mini').getContext('2d');m.clearRect(0,0,400,225);m.strokeStyle='#bdcbd7';m.lineWidth=5;m.stroke(miniPath)
  for(const b of [...state.cars].sort((a,b)=>Number(a.id===c.id)-Number(b.id===c.id))){
-  if(b.out)continue
+  if(b.out||b.timedOut)continue
   let q=route.pose(b.s,b.l);m.fillStyle=colors[b.id];m.beginPath();m.arc(q.x*400/route.width,q.y*225/route.height,b.id===c.id?10:6,0,7);m.fill()
   if(b.id===c.id){m.strokeStyle='white';m.lineWidth=3;m.stroke()}
  }
@@ -988,7 +1060,7 @@ function refreshResults(){
  if(!$('podium'))return
  const cars=order(),me=cars.find(c=>c.id===state.me)
  const winners=cars.filter(c=>c.done).slice(0,3)
- const pending=winners.length<3&&cars.some(c=>!c.done&&!c.out)
+ const pending=cars.some(c=>!c.done&&!c.out&&!c.timedOut)
  const place=cars.indexOf(me)+1
  $('resultTitle').textContent=state.tutorial?(me.done?'Práctica completa':'Eliminado'):winners.length?'Podio de carrera':pending?'Esperando la meta':'Sin clasificados'
  const stage=$('podium')
@@ -1012,11 +1084,11 @@ function refreshResults(){
    $('confetti').innerHTML=Array.from({length:85},(_,i)=>`<i style="left:${Math.random()*100}%;background:${['#f6ca62','#fff','#84deff',colors[winners[0].id]][i%4]};animation-delay:${Math.random()*1.8}s;animation-duration:${2.3+Math.random()*2.3}s"></i>`).join('')
   }
  }
- $('personal').textContent=(me.out?'Eliminado':(place===1?'¡Victoria!':'Puesto '+place)+' · '+stamp(me.done))+' · '+raceSpec(me).name+' · '+me.stops+' parada'+(me.stops===1?'':'s')
+ $('personal').textContent=(me.out?'Eliminado':me.timedOut?'No terminó · Puesto '+place:(place===1?'¡Victoria!':'Puesto '+place)+' · '+stamp(me.done))+' · '+raceSpec(me).name+' · '+me.stops+' parada'+(me.stops===1?'':'s')
  const ready=state.ready.includes(state.me)
  $('rematch').textContent=ready?'Cancelar revancha':'Revancha'
- $('watchRace').hidden=!me.out||!cars.some(c=>!c.done&&!c.out)
- $('votes').textContent=[pending?'Esperando a los demás pilotos…':'',state.solo?'':state.ready.length+' / '+state.players.length+' listos para la revancha'].filter(Boolean).join(' · ')
+ $('watchRace').hidden=!me.out||!cars.some(c=>!c.done&&!c.out&&!c.timedOut)
+ $('votes').textContent=[pending?(state.finishLeft==null?'Esperando a los demás pilotos…':finishCountdown()):'',state.solo?'':state.ready.length+' / '+state.players.length+' listos para la revancha'].filter(Boolean).join(' · ')
  $('finalRanks').innerHTML=ranks()
 }
 window.gameReady=true

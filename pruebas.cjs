@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict')
-const {grid:make,step:tick,laps,maxHits,damageHits,roadHalfWidth}=require('./motor')
+const {grid:make,step:tick,laps,maxHits,damageHits,roadHalfWidth,gearForLimit}=require('./motor')
 const flat={length:10000,limit:()=>320,pose:(s,l)=>({x:s,y:l,a:0})}
 const [driver]=make([0])
 function run(frames,input,track=flat){
@@ -49,15 +49,16 @@ for(const n of [25,49,50]){
 }
 {
  const [car]=make([0])
- Object.assign(car,{l:40,v:0})
+ Object.assign(car,{l:58,v:0})
  tick([car],flat,1,.01,new Map([[0,{}]]))
  assert.equal(car.hits,0)
- assert.equal(car.l,40)
+ assert.equal(car.l,58)
 }
 assert.equal(maxHits,50)
 assert.equal(damageHits,25)
-assert.equal(roadHalfWidth,51)
+assert.equal(roadHalfWidth,61.2)
 assert.equal(laps,40)
+for(const [speed,gear] of [[100,1],[110,1],[111,2],[180,2],[185,2],[186,3],[260,3],[261,4],[340,4]])assert.equal(gearForLimit(speed),gear)
 console.log('Turbo, recarga, marchas, curvas, meta y choques OK')
 
 const tutorial=make([3])
@@ -217,10 +218,10 @@ for(const map of maps){
   return sum+Math.hypot(x-u,y-v)
  },0)
  const route=track(csv)
- assert(Math.abs(route.length/length-1.875)<.0001)
+ assert(Math.abs(route.length/length-2.25)<.0001)
  assert(route.pts.every(([x,y])=>x>0&&x<route.width&&y>0&&y<route.height))
 }
-console.log('Dirección dañada, cambio manual y seis circuitos +87,5% OK')
+console.log('Dirección dañada, cambio manual y seis circuitos +125% OK')
 
 const {drivers,raceSpec,upcomingCurve}=require('./motor')
 assert.equal(drivers.flat().length,20)
@@ -435,3 +436,22 @@ assert.equal(failed.elements.loadingMessage.textContent,'No se pudo iniciar el j
 assert.equal(failed.elements.loadingRetry.hidden,false)
 assert.equal(loaderTest(true,0).elements.loadingRetry.hidden,false)
 console.log('Pantalla de carga y recuperación OK')
+
+browser.roadHalfWidth=roadHalfWidth
+const trajectory=vm.runInContext(`(()=>{
+ const points=[]
+ for(let i=0;i<120;i++){
+  const time=i/60
+  if(i%3===0&&i!==60){
+   liveAt=1000+time*1000
+   rememberFrame({time,cars:[{id:0,s:time*104,l:0,v:100}]})
+  }
+  points.push(motionFrame(motionHistory.at(-1).cars,1/60,1000+time*1000)[0].s)
+ }
+ return points
+})()`,browser)
+for(let i=10;i<trajectory.length;i++){
+ const advance=trajectory[i]-trajectory[i-1]
+ assert(advance>1.3&&advance<2.15,'Movimiento discontinuo: '+advance)
+}
+console.log('Movimiento con una actualización perdida OK')

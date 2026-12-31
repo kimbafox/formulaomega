@@ -1,6 +1,6 @@
 const names=['Artika','Bonsay','Chambaya','Netherware','Omegacraft','Omeganetics','Protocolo_Omega'],
 maps=['Rusia','China','Espana','Estados_Unidos','Canada','Italia'], laps=40, maxHits=50, damageHits=25, minCornerSpeed=180,
-roadScale=1.5, roadHalfWidth=34*roadScale, pitOffset=roadHalfWidth-34
+roadScale=1.8, roadHalfWidth=34*roadScale, pitOffset=45*(roadScale-1)
 // Each team spends 24 points on straight speed, cornering and acceleration.
 const specs=[
  [8,8,8],[7,10,7],[6,8,10],[10,7,7],[9,9,6],[7,9,8],[9,6,9]
@@ -22,7 +22,7 @@ const drivers=[
   top:base.top+10*s,grip:base.grip+7*c,power:base.power+.065*a}
 }))
 function raceSpec(c){return drivers[c.id][c.driver]||specs[c.id]}
-const circuitScale=1.875
+const circuitScale=2.25
 function track(csv){
  const pts=csv.trim().split(/\r?\n/).slice(1).map(l=>l.split(',').map(n=>Number(n)*circuitScale))
  let length=0, segments=[]
@@ -61,6 +61,10 @@ const gears=[
 function suggested(v){
  return v>=250?4:v>=175?3:v>=100?2:1
 }
+function gearForLimit(v){
+ const gear=gears.findIndex(g=>v<=g.cap)
+ return gear<0?gears.length:gear+1
+}
 const compounds=[
  {name:'Blandos',color:'#ff5367',life:10,grip:13,power:1.08,benefit:'Más agarre y aceleración'},
  {name:'Medios',color:'#ffd34c',life:16,grip:0,power:1,benefit:'Rendimiento equilibrado'},
@@ -96,7 +100,7 @@ function tyreEffect(c,water=0){
   abrasion:dry?1:1+2.5*penalty}
 }
 function steeringPull(c){
- if(c.hits<damageHits||c.pit||c.out||c.done)return 0
+ if(c.hits<damageHits||c.pit||c.out||c.done||c.timedOut)return 0
  return (4+2.5*(c.hits-damageHits))*Math.min(1,c.v/210)
 }
 function manualBonus(c){
@@ -161,7 +165,7 @@ function step(cars,t,time,dt,inputs,totalLaps=laps,water=0){
   if(c.hits>=maxHits){c.out=true;c.v=0}
  }
  for(const c of cars){
-  if(c.done||c.out)continue
+  if(c.done||c.out||c.timedOut)continue
   const k=inputs.get(c.id),spec=raceSpec(c),limit=t.limit(c.s)
   if(c.cool>0){
    c.cool=Math.max(0,c.cool-dt)
@@ -176,7 +180,7 @@ function step(cars,t,time,dt,inputs,totalLaps=laps,water=0){
   c.next=k?(compounds[k.next]?k.next:c.tyre):(water>=.25?preferred(water):totalLaps-lap<=8?0:totalLaps-lap<=13?1:2)
   // Measure the gap around the finish line too. Keep a short boost when pulling out.
   const following=c.v>85&&limit>240&&cars.some(b=>{
-   if(b===c||b.pit||b.out||b.done||b.v<85||Math.abs(b.l-c.l)>11)return false
+   if(b===c||b.pit||b.out||b.done||b.timedOut||b.v<85||Math.abs(b.l-c.l)>11)return false
    const gap=((b.s-c.s)%t.length+t.length)%t.length
    return gap>=35&&gap<=148
   })
@@ -231,7 +235,7 @@ function step(cars,t,time,dt,inputs,totalLaps=laps,water=0){
    let lane=c.lane??(c.l<0?-20:20)
    const traffic=[]
    for(const b of cars){
-    if(b===c||b.pit||b.out||b.done)continue
+    if(b===c||b.pit||b.out||b.done||b.timedOut)continue
     const gap=((b.s-c.s+t.length*50)%t.length)
     if(gap<155||gap>t.length-55)traffic.push({b,gap:gap>t.length-55?gap-t.length:gap})
    }
@@ -275,7 +279,7 @@ function step(cars,t,time,dt,inputs,totalLaps=laps,water=0){
  }
  for(let i=0;i<cars.length;i++)for(let b of cars.slice(i+1)){
   let a=cars[i]
-  if(a.pit||b.pit||a.out||b.out||a.done||b.done)continue
+  if(a.pit||b.pit||a.out||b.out||a.done||b.done||a.timedOut||b.timedOut)continue
   if(Math.abs(a.s-b.s)>60&&Math.abs(a.s-b.s)%t.length>60&&Math.abs(a.s-b.s)%t.length<t.length-60)continue
   let p=t.pose(a.s,a.l),q=t.pose(b.s,b.l),x=q.x-p.x,y=q.y-p.y
   if(a.heading!==null)p.a=a.heading
@@ -286,6 +290,6 @@ function step(cars,t,time,dt,inputs,totalLaps=laps,water=0){
   }
  }
 }
-if(typeof module!='undefined')module.exports={track,grid,step,maps,names,laps,maxHits,damageHits,minCornerSpeed,roadScale,roadHalfWidth,pitOffset,specs,compounds,tyreEffect,makeWeather,advanceWeather,cornerSpeed,preferred,steeringPull,manualBonus,upcomingCurve,drivers,raceSpec}
+if(typeof module!='undefined')module.exports={track,grid,step,maps,names,laps,maxHits,damageHits,minCornerSpeed,roadScale,roadHalfWidth,pitOffset,gearForLimit,specs,compounds,tyreEffect,makeWeather,advanceWeather,cornerSpeed,preferred,steeringPull,manualBonus,upcomingCurve,drivers,raceSpec}
 
 
