@@ -24,7 +24,47 @@ let driver=0,screenMode='home',index=0,state,route,road,keys={},timer,epoch=0,mu
 let lightGraphics=false
 try{lightGraphics=localStorage.getItem('formulaOmegaGraphics')==='light'}
 catch(err){console.warn('No se pudo leer la preferencia gráfica',err)}
-let live,liveTimer,liveAt=0,liveStarted=0,retryAt=0,httpPing=null,lastResponse=0,lastInputAt=0,lastInput=''
+let live,liveTimer,liveAt=0,liveStarted=0,retryAt=0,httpPing=null,lastResponse=0,lastInputAt=0,lastInput='',syncFailures=0,reconnecting=false
+let gamepadInput={},gamepadIndex=null,gamepadButtons=[],gamepadUnavailable=false
+function gameKeys(){
+ const input={...keys}
+ for(const key of ['w','s','a','d','shift','space'])if(gamepadInput[key])input[key]=true
+ return input
+}
+function readGamepads(){
+ if(gamepadUnavailable||typeof navigator.getGamepads!=='function')return []
+ try{return Array.from(navigator.getGamepads()).filter(pad=>pad&&pad.connected)}
+ catch(err){gamepadUnavailable=true;console.warn('No se pudo acceder al mando',err);return []}
+}
+function gamepadStatus(pads=readGamepads()){
+ const el=$('gamepadStatus')
+ if(!el)return
+ el.textContent=gamepadUnavailable||typeof navigator.getGamepads!=='function'?'Mando no disponible en este navegador':
+  pads.some(p=>p.mapping==='standard')?'Mando detectado · listo para correr':
+  pads.length?'Mando sin configuración estándar compatible':'Mando: conecta uno y pulsa un botón'
+}
+function resetGamepad(){
+ gamepadInput={};gamepadIndex=null;gamepadButtons=[]
+}
+function updateGamepad(){
+ const pads=readGamepads(),pad=pads.find(p=>p.mapping==='standard')
+ if(!pad||document.hidden||!document.hasFocus()||navigator.onLine===false){
+  if(gamepadIndex!==null){resetGamepad();sendLiveInput()}
+  return
+ }
+ const pressed=i=>!!pad.buttons[i]&&(pad.buttons[i].pressed||pad.buttons[i].value>.5)
+ const current=pad.buttons.map((_,i)=>pressed(i))
+ const next={w:pressed(7),s:pressed(6),a:(pad.axes[0]||0)<-.25||pressed(14),d:(pad.axes[0]||0)>.25||pressed(15),shift:pressed(0),space:pressed(1)}
+ const changed=JSON.stringify(next)!==JSON.stringify(gamepadInput)
+ gamepadInput=next
+ if(gamepadIndex===pad.index){
+  for(const [button,key] of [[4,'q'],[5,'e'],[2,'t'],[3,'p'],[9,'m']]){
+   if(current[button]&&!gamepadButtons[button])controls({key,code:'',preventDefault(){}},true)
+  }
+ }
+ gamepadIndex=pad.index;gamepadButtons=current
+ if(changed)sendLiveInput()
+}
 function stopLive(){
  clearInterval(liveTimer);liveTimer=null
  const ws=live;live=null;liveAt=0;lastInputAt=0;lastInput=''
@@ -33,9 +73,9 @@ function stopLive(){
 function liveFresh(){return live?.readyState===WebSocket.OPEN&&liveAt>0&&performance.now()-liveAt<1500}
 function sendLiveInput(force=false){
  if(!state||screenMode!=='race'||finished||live?.readyState!==WebSocket.OPEN||live.bufferedAmount>=2048)return
- const input=JSON.stringify(keys)
+ const combined=gameKeys(),input=JSON.stringify(combined)
  if(!force&&input===lastInput)return
- live.send(JSON.stringify({code:state.code,key:state.key,round:state.round,keys}))
+ live.send(JSON.stringify({code:state.code,key:state.key,round:state.round,keys:combined}))
  lastInput=input;lastInputAt=performance.now()
 }
 function startLive(){
@@ -59,7 +99,7 @@ function startLive(){
     let data
     try{data=JSON.parse(e.data)}catch(err){console.error('Respuesta de carrera inválida',err);ws.close();return}
     if(data.round!==round){ws.close();return}
-    liveAt=lastResponse=performance.now()
+    liveAt=lastResponse=performance.now();connectionRestored()
     Object.assign(state,data)
    }
    ws.onerror=()=>ws.close()
@@ -73,7 +113,7 @@ function connection(ping){
  return (ping<100?'Buena':ping<200?'Regular':'Débil')+' · '+ping+' ms'
 }
 function myConnection(){
- if(!state||performance.now()-lastResponse>3000)return 'Sin conexión'
+ if(!state||performance.now()-lastResponse>3000)return 'Reconectando…'
  return connection(state.pings?.[state.players.indexOf(state.me)])
 }
 function smoothCars(cars,shown,dt){
@@ -109,6 +149,45 @@ function sound(){
 }
 function toggleSound(){sound();muted=!muted;$('sound').innerHTML=icon(muted?'mute':'sound')}
 function notice(message){$('toast').textContent=message;clearTimeout(timer);timer=setTimeout(()=>$('toast').textContent='',2900)}
+function connectionRestored(){
+ if(reconnecting){reconnecting=false;notice('Conexión recuperada')}
+}
+function connectionInterrupted(err){
+ if(reconnecting)return
+ reconnecting=true
+ console.warn('Conexión interrumpida',err)
+ notice('Conexión perdida · intentando reconectar')
+}
+const sessionKey='formulaOmegaSession'
+function saveSession(){
+ if(!state?.code||!state.key)return
+ try{sessionStorage.setItem(sessionKey,JSON.stringify({code:state.code,key:state.key,controls:{g:keys.g,next:keys.next,pit:keys.pit}}))}
+ catch(err){console.error('No se pudo guardar la sesión',err);notice('No se pudo guardar la sesión para recargar')}
+}
+function clearSession(){
+ try{sessionStorage.removeItem(sessionKey)}
+ catch(err){console.error('No se pudo borrar la sesión',err);notice('No se pudo borrar la sesión guardada')}
+}
+function readSession(){
+ try{
+  const raw=sessionStorage.getItem(sessionKey)
+  if(!raw)return null
+  const saved=JSON.parse(raw)
+  if(typeof saved.code!=='string'||!/^[A-F0-9]{6}$/.test(saved.code)||typeof saved.key!=='string'||!saved.key)throw Error('Sesión guardada inválida')
+  return saved
+ }catch(err){
+  console.error('No se pudo recuperar la sesión',err)
+  clearSession();notice('No se pudo recuperar la sesión guardada')
+  return null
+ }
+}
+function savedControls(saved){
+ const result={},input=saved?.controls
+ if(Number.isInteger(input?.g)&&input.g>=0&&input.g<=4)result.g=input.g
+ if(Number.isInteger(input?.next)&&input.next>=0&&input.next<=4)result.next=input.next
+ if(Number.isInteger(input?.pit)&&input.pit>=0)result.pit=input.pit
+ return result
+}
 function graphicsLabel(){return 'Gráficos: '+(lightGraphics?'Ligero':'Normal')}
 function graphicsButton(cls=''){
  return `<button type="button" class="graphicsButton ${cls}" data-graphics aria-pressed="${lightGraphics}" onclick="toggleGraphics()">${graphicsLabel()}</button>`
@@ -139,18 +218,22 @@ function change(d){
 }
 function home(){
  document.onvisibilitychange=null
- if(state)send('leave').catch(()=>{})
- stopLive();httpPing=null;lastResponse=0
+ if(state){
+  send('leave').catch(err=>{console.error('No se pudo comunicar la salida',err);notice('No se pudo comunicar la salida al servidor')})
+  clearSession()
+ }
+ stopLive();resetGamepad();httpPing=null;lastResponse=0;syncFailures=0;reconnecting=false
  epoch++;state=null;keys={};loading=false;finished=false;screenMode='home';world.style.display='none';if(gain)gain.gain.value=0
  theme()
- shell(`<div class="home"><div class="menu"><img class="logo" src="logo.webp" alt="Formula Omega">${action('Jugar solo',"enter('solo')",'play',true)}${action('Crear sala',"enter('create')",'group')}${action('Unirse a sala','joinPage()','join')}${action('Tutorial',"enter('tutorial')",'key')}${graphicsButton('menuGraphics')}</div>${hero()}</div>`)
+ shell(`<div class="home"><div class="menu"><img class="logo" src="logo.webp" alt="Formula Omega">${action('Jugar solo',"enter('solo')",'play',true)}${action('Crear sala',"enter('create')",'group')}${action('Unirse a sala','joinPage()','join')}${action('Tutorial',"enter('tutorial')",'key')}${graphicsButton('menuGraphics')}<div id="gamepadStatus" aria-live="polite"></div></div>${hero()}</div>`)
+ gamepadStatus()
 }
 function joinPage(){
  screenMode='join';shell(`<form class="center" onsubmit="event.preventDefault();enter('join')"><small>Multijugador</small><h1>Unirse a sala</h1><input id="code" placeholder="Código" maxlength="6" required autocomplete="off"><button class="action primary">Entrar</button></form>`);$('code').focus()
 }
 async function send(op,id){
  const started=performance.now()
- const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,id,driver,round:state?.round,key:state?.key,code:state?.code||$('code')?.value.trim().toUpperCase(),keys,ping:httpPing}),signal:AbortSignal.timeout(5000)})
+ const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,id,driver,round:state?.round,key:state?.key,code:state?.code||$('code')?.value.trim().toUpperCase(),keys:screenMode==='reconnecting'?undefined:gameKeys(),ping:httpPing}),signal:AbortSignal.timeout(5000)})
  if(!res.ok)throw Error('Error de conexión ('+res.status+')')
  const data=await res.json();if(data.error)throw Error(data.error)
  httpPing=Math.round(performance.now()-started);lastResponse=performance.now()
@@ -161,23 +244,33 @@ async function enter(op){
  sound();loading=true;const token=++epoch
  try{
   const data=await send(op);if(token!==epoch)return
-  state=data;screenMode='map'
-  const base='mapas/'+maps[state.map]+'/'
-  road=null
-  shell(`<div class="center"><small>${state.tutorial?'Tutorial':state.solo?'Carrera individual':'Sala '+state.code}　 /　 Circuito aleatorio</small><h1>${labels[state.map]}</h1><div class="tag" id="lapMenu">${lapMenu()}</div><div id="preview"></div><button class="action primary" id="next" disabled onclick="selectPage()">Cargando pista…</button></div>`)
+  state=data;saveSession();mapPage()
   poll(token)
-  const response=await fetch(base+'ruta.csv')
-  if(!response.ok)throw Error('No se pudo cargar el circuito ('+response.status+')')
-  const csv=await response.text()
-  if(token!==epoch)return
-  route=track(csv);road=buildCircuit(route,state.map);road.className='map';$('preview').replaceWith(road);$('next').disabled=false;$('next').textContent='Elegir piloto　›'
+  if(!await loadTrack(token))return
+  showMapTrack()
  }catch(e){if(token===epoch){notice(e.message);if(state)home()}}
  finally{if(token===epoch)loading=false}
+}
+function mapPage(){
+ screenMode='map'
+ shell(`<div class="center"><small>${state.tutorial?'Tutorial':state.solo?'Carrera individual':'Sala '+state.code}　 /　 Circuito aleatorio</small><h1>${labels[state.map]}</h1><div class="tag" id="lapMenu">${lapMenu()}</div><div id="preview"></div><button class="action primary" id="next" disabled onclick="selectPage()">Cargando pista…</button></div>`)
+}
+async function loadTrack(token){
+ road=null
+ const response=await fetch('mapas/'+maps[state.map]+'/ruta.csv')
+ if(!response.ok)throw Error('No se pudo cargar el circuito ('+response.status+')')
+ const csv=await response.text()
+ if(token!==epoch)return false
+ route=track(csv);road=buildCircuit(route,state.map)
+ return true
+}
+function showMapTrack(){
+ road.className='map';$('preview').replaceWith(road);$('next').disabled=false;$('next').textContent='Elegir piloto　›'
 }
 function lapMenu(){
  if(state.tutorial)return '2 vueltas · Solo tu auto'
  if(!state.host)return state.laps+' vueltas · '+(state.bots?'7 autos':'Solo jugadores')
- return 'Vueltas '+[10,20,40].map(n=>'<button type="button" aria-pressed="'+(state.laps===n)+'" onclick="setLaps('+n+')">'+n+'</button>').join('')
+ return 'Vueltas '+[3,5,10,20,40].map(n=>'<button type="button" aria-pressed="'+(state.laps===n)+'" onclick="setLaps('+n+')">'+n+'</button>').join('')
 }
 async function setLaps(n){
  if(loading||screenMode!=='map')return
@@ -211,6 +304,7 @@ function stats(){
 }
 function selectCompound(id){
  keys.next=id
+ saveSession()
  $('rubbers').innerHTML=compounds.map((r,i)=>'<button type="button" aria-pressed="'+(i===id)+'" style="--rubber:'+r.color+'" onclick="selectCompound('+i+')"><i></i>'+r.name+'</button>').join('')
  const r=compounds[id]
  $('tyreInfo').textContent=r.benefit+' · ≈ '+r.life+' vueltas'
@@ -274,6 +368,7 @@ async function poll(token){
   if(!loading){
    const data=await send('sync')
    if(token!==epoch)return
+   syncFailures=0;connectionRestored()
    if(!loading&&v===version){
     const newRound=data.round!==state.round
     if(screenMode==='race'&&!finished&&!newRound&&liveFresh()){
@@ -286,8 +381,16 @@ async function poll(token){
     else updateLobby()
    }
   }
- }catch(e){if(token===epoch){notice(e.message);if(e.message==='Sesión cerrada')home()}}
- if(token===epoch)setTimeout(()=>poll(token),screenMode==='race'&&!finished?(liveFresh()?1000:150):300)
+ }catch(e){
+  if(token===epoch){
+   if(e.message==='Sesión cerrada'){
+    state=null;clearSession();home();notice('La sesión terminó o la sala ya no está disponible');return
+   }
+   syncFailures++
+   if(!liveFresh())connectionInterrupted(e)
+  }
+ }
+ if(token===epoch)setTimeout(()=>poll(token),syncFailures&&!liveFresh()?Math.min(3000,300*2**Math.min(syncFailures,4)):screenMode==='race'&&!finished?(liveFresh()?1000:150):300)
 }
 function controls(e,down){
  if(screenMode==='race'&&!finished){
@@ -308,15 +411,61 @@ function controls(e,down){
    if(state.tutorial&&state.cars[0].s>=route.length&&(['e','q'].includes(k)||(k==='m'&&!keys.g)))practice.add(k.toUpperCase())
    if(k==='q'||k==='e')keys.g=Math.max(1,Math.min(4,current+(k==='q'?-1:1)))
    if(/^(Digit|Numpad)[1-4]$/.test(e.code)){e.preventDefault();keys.g=Number(e.code.slice(-1))}
+   saveSession()
   }
   sendLiveInput()
  }else if(down&&!$('help').open&&['home','select'].includes(screenMode)){
   if(e.key==='ArrowLeft')change(-1);if(e.key==='ArrowRight')change(1)
  }
 }
-onkeydown=e=>controls(e,true);onkeyup=e=>controls(e,false);onblur=()=>{keys={g:keys.g,next:keys.next,pit:keys.pit};sendLiveInput()}
-window.addEventListener('pagehide',()=>{if(state)fetch('/api',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'leave',code:state.code,key:state.key})})})
+onkeydown=e=>controls(e,true);onkeyup=e=>controls(e,false);onblur=()=>{keys={g:keys.g,next:keys.next,pit:keys.pit};resetGamepad();sendLiveInput()}
+window.addEventListener('gamepadconnected',e=>{
+ gamepadStatus()
+ notice(e.gamepad.mapping==='standard'?'Mando detectado':'Mando sin configuración estándar compatible')
+})
+window.addEventListener('gamepaddisconnected',e=>{
+ if(e.gamepad.index===gamepadIndex){resetGamepad();sendLiveInput()}
+ gamepadStatus();notice('Mando desconectado')
+})
+window.addEventListener('offline',()=>{
+ if(state){keys={g:keys.g,next:keys.next,pit:keys.pit};resetGamepad();connectionInterrupted(Error('Sin conexión a internet'))}
+})
+window.addEventListener('online',()=>{retryAt=0})
+const previousSession=readSession()
 home()
+async function restoreSession(saved){
+ const token=++epoch
+ screenMode='reconnecting';state={code:saved.code,key:saved.key};keys=savedControls(saved)
+ shell(`<div class="center"><small>Sesión guardada</small><h2>Reconectando…</h2><p id="reconnectInfo">Buscando tu sala y preparando la pista.</p><button class="link" onclick="home()">Salir de la sala</button></div>`)
+ while(token===epoch){
+  try{
+   const data=await send('sync')
+   if(token!==epoch)return
+   state=data
+   if(data.me!==null){
+    index=data.me
+    const pilot=data.pilots[data.players.indexOf(data.me)]
+    const selected=drivers[index].findIndex(d=>d.name===pilot)
+    if(selected>=0)driver=selected
+   }
+   if(!await loadTrack(token))return
+   if(data.cars)race(savedControls(saved))
+   else if(data.me!==null)lobby()
+   else{mapPage();showMapTrack()}
+   saveSession();syncFailures=0;connectionRestored();poll(token)
+   notice('Sesión recuperada')
+   return
+  }catch(err){
+   if(token!==epoch)return
+   if(err.message==='Sesión cerrada'){
+    state=null;clearSession();home();notice('La sesión terminó o la sala ya no está disponible');return
+   }
+   connectionInterrupted(err)
+   $('reconnectInfo').textContent='No hay conexión con la sala. Volviendo a intentar…'
+   await new Promise(resolve=>setTimeout(resolve,2000))
+  }
+ }
+}
 let practice,miniPath
 function lesson(c,lap){
  const progress=Math.max(0,c.s/route.length-1)
@@ -393,9 +542,11 @@ function bindTouch(){
   press(btn.dataset.control,true)
  }
  root.onpointerup=root.onpointercancel=root.onlostpointercapture=e=>release(e.pointerId)
- document.onvisibilitychange=()=>{if(document.hidden)for(const id of active.keys())release(id)}
+ document.onvisibilitychange=()=>{
+  if(document.hidden){for(const id of active.keys())release(id);resetGamepad();sendLiveInput()}
+ }
 }
-function compactHud(c,lap,limit){
+function compactHud(c,lap,limit,fps){
  const r=compounds[c.tyre],wet=state.weather.water
  const display=c.pit?'Boxes':state.tutorial?'Práctica':'P'+(order().findIndex(x=>x.id===c.id)+1)
  const pit=keys.pit===c.stops+1
@@ -403,7 +554,7 @@ function compactHud(c,lap,limit){
  '<div><b>'+Math.round(c.v)+' km/h</b> · '+(c.auto?'Auto ':'Manual ')+c.g+'ª · '+c.hits+'/10 golpes</div>'+
  '<div style="color:'+r.color+'">'+r.name+' · '+Math.floor(c.wear*100)+'% desgaste</div>'+
  '<div>Agua '+Math.floor(wet*100)+'% · '+(wet<.25?'Secos':compounds[preferred(wet)].name)+'</div>'+
- (!state.solo?'<div>Conexión: '+myConnection()+'</div>':'')+
+ '<div>FPS '+(fps??'--')+' · Ping: '+myConnection()+'</div>'+
  (c.hits>=5?'<b style="color:#ffbb58">Dirección dañada · corrige ◀</b>':'')
  const label=(k,v)=>{const btn=document.querySelector('[data-control="'+k+'"]');if(btn.textContent!==v)btn.textContent=v}
  label('board',state.tutorial?'Guía':'Tabla')
@@ -412,20 +563,27 @@ function compactHud(c,lap,limit){
  label('p',c.pit?'En boxes':pit?'Cancelar':'Boxes')
  label('shift','Turbo '+(c.cool?Math.ceil(c.cool)+' s':Math.round(c.fuel*20)+'%'))
 }
-function race(){
+function race(restoredControls){
+ resetGamepad()
  practice=new Set()
  loadSprites(state.cars.map(c=>c.id))
  miniPath=new Path2D()
  for(const [x,y] of route.pts)miniPath.lineTo(x*400/route.width,y*225/route.height)
  miniPath.closePath()
- screenMode='race';world.style.display='block';keys={g:0,next:state.cars.find(c=>c.id===state.me).tyre,pit:0};theme()
+ screenMode='race';world.style.display='block';keys={g:0,next:state.cars.find(c=>c.id===state.me).tyre,pit:0,...restoredControls};saveSession();theme()
  window.scrollTo(0,0)
  ui.innerHTML=`<div class="hud ${touchMode()?'touch':''}">${mobilePanel()}<div class="board ${state.tutorial?"guide":""}" id="board"></div><section class="clock" id="clock"></section><section id="tyres"></section><section id="weather"></section><section class="speed" id="speed"></section><div class="warning" id="warning"></div><canvas id="mini" width="400" height="225"></canvas>${graphicsButton('raceGraphics')}<button class="exit square" title="Salir de la carrera" onclick="home()">${icon('exit')}</button></div>`
  bindTouch()
  startLive()
- let token=epoch,prev=performance.now(),cam,shown=new Map(),boom=0,refresh=0,pace=0,particles=[],lastHit=0,skids=[],lastSkid=0
+ let token=epoch,prev=performance.now(),fpsStart=prev,fps=null,frameCount=0,cam,shown=new Map(),boom=0,refresh=0,pace=0,particles=[],lastHit=0,skids=[],lastSkid=0
  function frame(now){
   if(token!==epoch||finished)return
+  updateGamepad()
+  if(document.hidden||now-prev>1500){fps=null;frameCount=0;fpsStart=now}
+  else{
+   frameCount++
+   if(now-fpsStart>=1000){fps=Math.round(frameCount*1000/(now-fpsStart));frameCount=0;fpsStart=now}
+  }
   let dt=Math.min((now-prev)/1000,.1);prev=now
   const W=Math.max(1,innerWidth),H=Math.max(1,innerHeight),size=canvasSize(W,H,lightGraphics)
   if(world.width!==size.width||world.height!==size.height){world.width=size.width;world.height=size.height}
@@ -569,7 +727,7 @@ function race(){
    }ctx.globalAlpha=1
   }
   if(gain){gain.gain.value=muted||me.out||me.done?0:.065;osc.frequency.value=me.stun?39:52+Math.min(140,me.v/gears[me.g-1].cap*140)}
-  if(now>refresh){hud(me);refresh=now+100}
+  if(now>refresh){hud(me,fps);refresh=now+100}
   if(me.done||boom>1){finished=true;results(me);return}
   requestAnimationFrame(frame)
  }
@@ -604,13 +762,13 @@ function conditions(c){
  '<div class="line"><span>Recomendado</span><b style="color:'+(correct?'#75f3bb':'#ffcb63')+'">'+choice+'</b></div>'+
  (next!==rain?'<div class="forecast">'+label(next)+' en '+Math.ceil(left)+' s</div>':'')
 }
-function hud(c){
+function hud(c,fps){
  const t=state.time,total=state.laps,lap=Math.min(total,Math.max(1,Math.floor(c.s/route.length)+1))
  const mobile=touchMode(),showBoard=!mobile||$('board').classList.contains('peek')
  const board=state.tutorial?lesson(c,lap):showBoard?'<small>Posiciones</small>'+ranks():''
  if(showBoard)$('board').innerHTML=board
  if(!mobile){
-  $('clock').innerHTML=`<small>Vuelta ${lap} / ${total}</small><b>${stamp(Math.max(0,t))}</b>`
+  $('clock').innerHTML=`<small>Vuelta ${lap} / ${total}</small><b>${stamp(Math.max(0,t))}</b><small>FPS ${fps??'--'} · Ping: ${myConnection()}</small>`
   conditions(c)
  }
  const rubber=tyreEffect(c,state.weather.water)
@@ -626,7 +784,7 @@ function hud(c){
  if(turn&&t>.65&&!c.out&&!c.stun&&!c.recovery&&c.heat<=12){
   warn=turn.dir+' '+(turn.seconds>.1?turn.seconds.toFixed(1)+' s · ':'')+(brakeNow?'FRENA · ':'')+Math.round(turn.target)+' km/h'
  }
- if(mobile)compactHud(c,lap,limit)
+ if(mobile)compactHud(c,lap,limit,fps)
  else tyrePanel(c,lap===total)
  if(c.pit)warn=c.pit.phase==='service'?'BOXES · '+c.pit.left.toFixed(1)+' s':c.pit.phase==='entry'?'ENTRADA A BOXES':'¡VUELVE A PISTA!'
  $('warning').textContent=warn
@@ -719,3 +877,4 @@ function refreshResults(){
  $('finalRanks').innerHTML=ranks()
 }
 window.gameReady=true
+if(previousSession)restoreSession(previousSession)

@@ -114,7 +114,7 @@ const grip=(tyre,w)=>tyreEffect({tyre,wear:0},w).grip
 for(const [w,tyre] of [[0,0],[.25,3],[.45,3],[.65,4],[1,4]]){
  assert.equal(grip(tyre,w),Math.max(...[0,1,2,3,4].map(id=>grip(id,w))))
 }
-for(const count of [10,20,40]){
+for(const count of [3,5,10,20,40]){
  const c=make([0])[0]
  c.s=count*flat.length-.1;c.v=120
  tick([c],flat,20,.05,new Map([[0,{}]]),count,.5)
@@ -191,7 +191,7 @@ const browser=vm.createContext({
  document:{getElementById:()=>({getContext:()=>({})})},
  Image:class{constructor(){createdImages.push(this)}},names:['Artika','Bonsay'],WebSocket:FakeSocket,
  location:{protocol:'https:',host:'example.test'},localStorage:{getItem:()=>null},
- performance:{now:()=>now},setInterval:fn=>(timer=fn,1),
+ performance:{now:()=>now},connectionRestored:()=>{},setInterval:fn=>(timer=fn,1),
  clearInterval:()=>{cleared=true},console
 })
 const game=require('fs').readFileSync('game.js','utf8').split('function sound(){')[0]
@@ -242,6 +242,44 @@ now+=4001;timer()
 assert.equal(vm.runInContext('live',browser),null)
 vm.runInContext('stopLive()',browser)
 assert(cleared)
+const pads=[],actions=[]
+browser.navigator={getGamepads:()=>pads,onLine:true}
+browser.document.hidden=false
+browser.document.hasFocus=()=>true
+browser.controls=e=>actions.push(e.key)
+const pad={index:0,connected:true,mapping:'standard',axes:[0],buttons:Array.from({length:16},()=>({pressed:false,value:0}))}
+pads.push(pad)
+vm.runInContext("keys={w:false};startLive()",browser);timer()
+const controllerSocket=vm.runInContext('live',browser)
+controllerSocket.readyState=FakeSocket.OPEN;controllerSocket.onopen()
+vm.runInContext('updateGamepad()',browser)
+pad.buttons[7].value=.8;pad.axes[0]=-.5;pad.buttons[0].pressed=true
+vm.runInContext('updateGamepad()',browser)
+let input=controllerSocket.sent[controllerSocket.sent.length-1].keys
+assert.equal(input.w,true);assert.equal(input.a,true);assert.equal(input.shift,true)
+pad.buttons[5].pressed=true
+vm.runInContext('updateGamepad();updateGamepad()',browser)
+assert.deepEqual(actions,['e'])
+pad.buttons[5].pressed=false;vm.runInContext('updateGamepad()',browser)
+pad.buttons[5].pressed=true;vm.runInContext('updateGamepad()',browser)
+assert.deepEqual(actions,['e','e'])
+pad.buttons[2].pressed=true;pad.buttons[3].pressed=true;pad.buttons[4].pressed=true;pad.buttons[9].pressed=true
+pad.buttons[6].pressed=true;pad.buttons[1].pressed=true;pad.buttons[15].pressed=true;pad.axes[0]=0
+vm.runInContext('updateGamepad()',browser)
+assert.deepEqual(actions,['e','e','q','t','p','m'])
+input=controllerSocket.sent[controllerSocket.sent.length-1].keys
+assert.equal(input.s,true);assert.equal(input.space,true);assert.equal(input.d,true);assert.notEqual(input.a,true)
+vm.runInContext('keys.w=true',browser)
+pads.length=0;vm.runInContext('updateGamepad()',browser)
+input=controllerSocket.sent[controllerSocket.sent.length-1].keys
+assert.equal(input.w,true);assert.notEqual(input.d,true);assert.notEqual(input.shift,true)
+pads.push(pad);vm.runInContext('updateGamepad()',browser)
+browser.document.hasFocus=()=>false
+vm.runInContext('updateGamepad()',browser)
+input=controllerSocket.sent[controllerSocket.sent.length-1].keys
+assert.equal(input.w,true);assert.notEqual(input.d,true)
+vm.runInContext('stopLive();resetGamepad()',browser)
+console.log('Mando, pulsaciones únicas, teclado y desconexión OK')
 const smoothing=vm.runInContext(`(()=>{
  const shown=new Map()
  smoothCars([{id:0,s:100,l:0},{id:1,s:500,l:10}],shown,.016)

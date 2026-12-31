@@ -21,7 +21,7 @@ const routes=new Map(maps.map(name=>{
 }))
 const tracks=Array.from(routes.values(),csv=>track(csv))
 const routeTags=new Map(Array.from(routes,([path,csv])=>[path,'"'+crypto.createHash('sha256').update(csv).digest('hex')+'"']))
-const rooms=new Map(),port=Number(process.env.PORT||4878)
+const rooms=new Map(),port=Number(process.env.PORT||4878),reconnectGrace=120000
 function restartIfReady(r){
  if(!r.players.length||!r.cars||!r.players.every(p=>p.ready))return
  const lineup=r.lineup.filter(c=>r.bots||r.players.some(p=>p.id===c.id))
@@ -57,6 +57,10 @@ function latency(r){
 }
 function request({op,code,key,id,keys,driver=0,round,ping}){
  let r=rooms.get(code),p=r?.players.find(x=>x.key===key)
+ if(p&&Date.now()-p.last>reconnectGrace){
+  leave(r,p);p=null
+  if(!rooms.has(code))r=null
+ }
  if(op==='tutorial'||op==='solo'||op==='create'){
   do{code=crypto.randomBytes(3).toString('hex').toUpperCase()}while(rooms.has(code))
   r={code,round:1,bots:true,laps:op==='tutorial'?2:40,weather:makeWeather(op==='tutorial'),solo:op!=='create',tutorial:op==='tutorial',map:crypto.randomInt(6),players:[],time:-3}
@@ -74,7 +78,7 @@ function request({op,code,key,id,keys,driver=0,round,ping}){
   r.bots=id
  }
  if(op==='laps'){
-  if(r.tutorial||r.cars||p!==r.players[0]||![10,20,40].includes(id))throw Error('Duración no disponible')
+  if(r.tutorial||r.cars||p!==r.players[0]||![3,5,10,20,40].includes(id))throw Error('Duración no disponible')
   r.laps=id
  }
  p.last=Date.now()
@@ -126,7 +130,7 @@ setInterval(()=>{
  if(!steps)return
  debt-=steps*quantum
  for(const r of rooms.values()){
-  for(const p of [...r.players])if(Date.now()-p.last>30000)leave(r,p)
+  for(const p of [...r.players])if(Date.now()-p.last>reconnectGrace)leave(r,p)
   if(!r.cars||r.cars.every(c=>c.done||c.out))continue
   // Fast-forward only the AI once all human drivers have finished or retired.
   const humansActive=r.cars.some(c=>!c.done&&!c.out&&r.players.some(p=>p.id===c.id))
@@ -216,6 +220,7 @@ live.on('connection',ws=>{
    if(!player){
     room=rooms.get(data.code)
     player=room?.players.find(p=>p.key===data.key)
+    if(player&&Date.now()-player.last>reconnectGrace){leave(room,player);player=null}
     if(!player||!room.cars||data.round!==room.round)return ws.close(1008)
     clearTimeout(timeout)
     round=room.round

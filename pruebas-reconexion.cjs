@@ -1,0 +1,113 @@
+const assert=require('node:assert/strict')
+const http=require('node:http')
+const {fork}=require('node:child_process')
+const WebSocket=require('ws')
+
+if(process.argv[2]==='fixture'){
+ const realNow=Date.now.bind(Date)
+ let offset=0
+ Date.now=()=>realNow()+offset
+ process.on('message',ms=>{offset+=ms;process.send('avanzado')})
+ require('./server')
+}else{
+ function request(port,data){
+  return new Promise((resolve,reject)=>{
+   const req=http.request({host:'127.0.0.1',port,path:'/api',method:'POST',headers:{'Content-Type':'application/json'}},res=>{
+    let body=''
+    res.on('data',chunk=>{body+=chunk})
+    res.on('end',()=>{try{resolve(JSON.parse(body))}catch(err){reject(err)}})
+    res.on('error',reject)
+   })
+   req.on('error',reject)
+   req.end(JSON.stringify(data))
+  })
+ }
+ function connect(port,session){
+  return new Promise((resolve,reject)=>{
+   const ws=new WebSocket('ws://127.0.0.1:'+port+'/live')
+   const timeout=setTimeout(()=>{ws.terminate();reject(Error('WebSocket no respondió'))},5000)
+   ws.on('open',()=>ws.send(JSON.stringify({...session,keys:{w:true}})))
+   ws.on('error',err=>{clearTimeout(timeout);reject(err)})
+   ws.on('close',()=>{clearTimeout(timeout);reject(Error('WebSocket cerrado antes de recibir estado'))})
+   ws.once('message',raw=>{
+    clearTimeout(timeout)
+    try{resolve({ws,data:JSON.parse(raw.toString())})}catch(err){reject(err)}
+   })
+  })
+ }
+ function disconnect(ws){
+  return new Promise(resolve=>{ws.once('close',resolve);ws.close()})
+ }
+ function rejectedConnection(port,session){
+  return new Promise((resolve,reject)=>{
+   const ws=new WebSocket('ws://127.0.0.1:'+port+'/live')
+   const timeout=setTimeout(()=>{ws.terminate();reject(Error('WebSocket no rechazó la sesión'))},5000)
+   ws.on('open',()=>ws.send(JSON.stringify(session)))
+   ws.on('error',err=>{clearTimeout(timeout);reject(err)})
+   ws.on('message',()=>{clearTimeout(timeout);ws.terminate();reject(Error('WebSocket aceptó una sesión vencida'))})
+   ws.on('close',code=>{clearTimeout(timeout);resolve(code)})
+  })
+ }
+ function advance(child,ms){
+  return new Promise((resolve,reject)=>{
+   child.once('message',resolve)
+   child.send(ms,err=>{if(err)reject(err)})
+  })
+ }
+ async function main(){
+  const child=fork(__filename,['fixture'],{cwd:__dirname,env:{...process.env,PORT:'0'},stdio:['ignore','pipe','pipe','ipc']})
+  try{
+   const port=await new Promise((resolve,reject)=>{
+    let output=''
+    const timeout=setTimeout(()=>reject(Error('El servidor no inició a tiempo')),10000)
+    child.on('error',err=>{clearTimeout(timeout);reject(err)})
+    child.on('exit',code=>{clearTimeout(timeout);reject(Error('El servidor terminó: '+code))})
+    child.stdout.on('data',chunk=>{
+     output+=chunk
+     const match=output.match(/localhost:(\d+)/)
+     if(match){clearTimeout(timeout);resolve(Number(match[1]))}
+    })
+    child.stderr.on('data',chunk=>process.stderr.write(chunk))
+   })
+   const created=await request(port,{op:'create'})
+   const session={code:created.code,key:created.key,round:created.round}
+   for(const laps of [3,5]){
+    assert.equal((await request(port,{...session,op:'laps',id:laps})).laps,laps)
+    assert.equal((await request(port,{...session,op:'sync'})).laps,laps)
+   }
+   const guest=await request(port,{op:'join',code:session.code})
+   assert.equal(guest.laps,5)
+   assert.equal((await request(port,{...session,op:'laps',id:3})).laps,3)
+   assert.equal((await request(port,{op:'sync',code:session.code,key:guest.key})).laps,3)
+   assert.equal((await request(port,{op:'laps',code:session.code,key:guest.key,id:5})).error,'Duración no disponible')
+   assert.equal((await request(port,{...session,op:'laps',id:4})).error,'Duración no disponible')
+   await request(port,{op:'leave',code:session.code,key:guest.key})
+   await request(port,{...session,op:'pick',id:0,driver:0,keys:{next:1}})
+   const started=await request(port,{...session,op:'start'})
+   assert.equal(started.me,0)
+   assert.equal(started.laps,3)
+   const first=await connect(port,session)
+   assert.equal(first.data.round,session.round)
+   await disconnect(first.ws)
+   await advance(child,118000)
+   const resumed=await request(port,{...session,op:'sync'})
+   assert.equal(resumed.me,0)
+   assert.equal(resumed.code,session.code)
+   assert(resumed.cars.some(car=>car.id===0))
+   const second=await connect(port,session)
+   assert(second.data.cars.some(car=>car.id===0))
+   await disconnect(second.ws)
+   await advance(child,121000)
+   assert.equal(await rejectedConnection(port,session),1008)
+   assert.equal((await request(port,{...session,op:'sync'})).error,'Sesión cerrada')
+   const another=await request(port,{op:'create'})
+   await request(port,{op:'leave',code:another.code,key:another.key})
+   assert.equal((await request(port,{op:'sync',code:another.code,key:another.key})).error,'Sesión cerrada')
+   const expired=await request(port,{op:'create'})
+   await advance(child,121000)
+   assert.equal((await request(port,{op:'sync',code:expired.code,key:expired.key})).error,'Sesión cerrada')
+   console.log('Reconexión, reserva de dos minutos y salida OK')
+  }finally{child.kill()}
+ }
+ main().catch(err=>{console.error(err);process.exitCode=1})
+}

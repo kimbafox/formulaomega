@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "start": "node server.js",
-    "test": "node pruebas.cjs && node pruebas-http.cjs"
+    "test": "node pruebas.cjs && node pruebas-http.cjs && node pruebas-reconexion.cjs"
   },
   "dependencies": {
     "ws": "^8.23.4"
