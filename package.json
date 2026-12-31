@@ -1,0 +1,11 @@
+{
+  "name": "formula-omega",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node pruebas.cjs"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
+  }
+}

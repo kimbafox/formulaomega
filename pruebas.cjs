@@ -1,0 +1,229 @@
+const assert=require('node:assert/strict')
+const {grid:make,step:tick,laps}=require('./motor')
+const flat={length:10000,limit:()=>320,pose:(s,l)=>({x:s,y:l,a:0})}
+const [driver]=make([0])
+function run(frames,input,track=flat){
+ for(let i=0;i<frames;i++)tick([driver],track,1+i/60,1/60,new Map([[0,input]]))
+}
+run(120,{shift:true,g:4})
+assert(Math.abs(driver.fuel-3)<.001)
+run(60,{})
+assert(Math.abs(driver.fuel-3)<.001)
+run(180,{shift:true})
+assert.equal(driver.cool,20)
+run(1199,{})
+assert.equal(driver.fuel,0)
+run(1,{})
+assert.equal(driver.fuel,5)
+run(1500,{w:true})
+assert.equal(driver.g,4)
+assert.equal(driver.stun,0)
+driver.v=110
+run(1079,{w:true,g:1})
+assert.equal(driver.stun,0)
+run(1,{w:true,g:1})
+assert(driver.stun>0)
+driver.stun=0;driver.v=190
+run(1,{g:4},{...flat,limit:()=>90})
+assert(driver.slide>0&&!driver.stun)
+driver.v=110
+run(900,{w:true,g:1})
+run(1,{w:true,g:2})
+assert.equal(driver.heat,0)
+driver.s=39*flat.length;driver.v=50
+run(1,{})
+assert(!driver.done)
+driver.s=40*flat.length-0.1
+run(1,{})
+assert(driver.done)
+for(let n=1;n<=10;n++){
+ const cars=make([0,1]);cars[0].hits=n-1;cars[1].l=cars[0].l
+ tick(cars,flat,1,.01,new Map([[0,{}],[1,{}]]))
+ assert.equal(cars[0].hits,n);assert.equal(cars[0].out,n===10)
+}
+assert.equal(laps,40)
+console.log('Turbo, recarga, marchas, curvas, meta y choques OK')
+
+const tutorial=make([3])
+tutorial[0].s=flat.length
+tutorial[0].v=80
+tick(tutorial,flat,10,1/60,new Map([[3,{w:true}]]),2)
+assert(!tutorial[0].done)
+tutorial[0].s=2*flat.length-.1
+tick(tutorial,flat,20,1/60,new Map([[3,{w:true}]]),2)
+assert.equal(tutorial[0].done,20)
+console.log('Tutorial OK')
+
+const {specs}=require('./motor')
+function simulate(id,v,limit,space=false){
+ const car=make([id])[0]
+ car.v=v;car.g=4
+ tick([car],{...flat,limit:()=>limit},1,.05,new Map([[id,{w:true,space}]]))
+ return car
+}
+assert(specs.every(p=>p.speed+p.corner+p.accel===24))
+assert(simulate(2,0,320).v>simulate(3,0,320).v)
+assert(simulate(3,320,320).v>simulate(2,320,320).v)
+assert(simulate(1,180,170).slide<simulate(6,180,170).slide)
+assert(simulate(0,180,170,true).drift)
+assert(!simulate(0,180,320,true).drift)
+const pair=make([0,1])
+Object.assign(pair[0],{s:9950,v:260,g:4})
+Object.assign(pair[1],{s:20,v:260,g:4,l:pair[0].l})
+tick(pair,flat,1,.05,new Map([[0,{w:true}],[1,{w:true}]]))
+assert(pair[0].draft>0&&!pair[1].draft)
+console.log('Estadísticas, derrape y rebufo OK')
+
+const {tyreEffect}=require('./motor')
+for(const tyre of [0,1,2]){
+ const c=make([0])[0]
+ Object.assign(c,{tyre,s:9999,v:100,wear:.86,hits:7})
+ const next=(tyre+1)%3
+ const input=new Map([[0,{pit:1,next,w:true}]])
+ tick([c],flat,1,.05,input,2)
+ assert.equal(c.pit.phase,'entry')
+ assert.equal(c.pit.duration,6.15)
+ for(let i=0;i<220;i++)tick([c],flat,2+i*.05,.05,input,2)
+ assert.equal(c.hits,0);assert.equal(require("./motor").steeringPull(c),0);assert.equal(c.tyre,next)
+ assert(c.wear<.01&&c.stops===1&&!c.pit)
+ c.s=19999
+ tick([c],flat,20,.05,new Map([[0,{pit:2,next,w:true}]]),2)
+ assert(c.done&&!c.pit)
+}
+const wearRates=[0,1,2].map(tyre=>{
+ const c=make([0])[0]
+ Object.assign(c,{tyre,v:110})
+ tick([c],flat,1,.05,new Map([[0,{w:true,g:1}]]))
+ assert(tyreEffect(c).grip>tyreEffect({...c,wear:1}).grip)
+ return c.wear
+})
+assert(wearRates[0]>wearRates[1]&&wearRates[1]>wearRates[2])
+console.log('Boxes, reparación, compuestos y desgaste OK')
+
+const {preferred,makeWeather,advanceWeather}=require('./motor')
+const weather=makeWeather(false,()=>.5)
+const conditionsSeen=new Set()
+for(let i=0;i<5000;i++){
+ advanceWeather(weather,.1)
+ conditionsSeen.add(preferred(weather.water))
+ assert(weather.water>=0&&weather.water<=1)
+}
+assert.equal(conditionsSeen.size,3)
+assert.equal(weather.water,0)
+const grip=(tyre,w)=>tyreEffect({tyre,wear:0},w).grip
+for(const [w,tyre] of [[0,0],[.25,3],[.45,3],[.65,4],[1,4]]){
+ assert.equal(grip(tyre,w),Math.max(...[0,1,2,3,4].map(id=>grip(id,w))))
+}
+for(const count of [10,20,40]){
+ const c=make([0])[0]
+ c.s=count*flat.length-.1;c.v=120
+ tick([c],flat,20,.05,new Map([[0,{}]]),count,.5)
+ assert(c.done)
+}
+function cornerTest(brake){
+ const c=make([0])[0]
+ c.g=4;c.s=0;c.v=255
+ const bend={...flat,limit:s=>s>=145&&s<300?120:320}
+ for(let i=0;i<200;i++){
+  const slowing=brake&&c.s<145&&c.v>126
+  tick([c],bend,i/60,1/60,new Map([[0,{w:!slowing,s:slowing}]]))
+ }
+ return c.s
+}
+console.log('Distancia frenando y a fondo:',cornerTest(true),cornerTest(false))
+assert(cornerTest(true)>cornerTest(false))
+console.log('Clima, agarre, frenada y vueltas OK')
+
+const {track,maps,cornerSpeed}=require('./motor')
+function drive(hits,input,v=180){
+ const c=make([0])[0]
+ Object.assign(c,{hits,v,g:3,l:0})
+ tick([c],flat,1,.05,new Map([[0,input]]))
+ return c
+}
+assert.equal(drive(4,{}).l,0)
+assert.equal(drive(9,{},0).l,0)
+assert(drive(5,{}).l>0)
+assert(drive(9,{}).l>drive(5,{}).l)
+assert(drive(9,{a:true}).l<0)
+const manual=drive(0,{g:3,w:true}),automatic=drive(0,{w:true})
+assert(Math.abs((manual.v-180)/(automatic.v-180)-1.15)<.001)
+assert.equal(cornerSpeed(manual,130,tyreEffect(manual))-cornerSpeed(automatic,130,tyreEffect(automatic)),10)
+assert(drive(0,{g:3}).v<drive(0,{}).v)
+for(const map of maps){
+ const csv=require('fs').readFileSync('mapas/'+map+'/ruta.csv','utf8')
+ const pts=csv.trim().split('\n').slice(1).map(line=>line.split(',').map(Number))
+ const length=pts.reduce((sum,[x,y],i)=>{
+  const [u,v]=pts[(i+1)%pts.length]
+  return sum+Math.hypot(x-u,y-v)
+ },0)
+ const route=track(csv)
+ assert(Math.abs(route.length/length-1.875)<.0001)
+ assert(route.pts.every(([x,y])=>x>0&&x<route.width&&y>0&&y<route.height))
+}
+console.log('Dirección dañada, cambio manual y seis circuitos +87,5% OK')
+
+const {drivers,raceSpec,upcomingCurve}=require('./motor')
+assert.equal(drivers.flat().length,20)
+for(const [id,team] of drivers.entries())for(const [driver,p] of team.entries()){
+ assert.equal(p.bonus.reduce((a,b)=>a+b),4)
+ assert.equal(raceSpec({id,driver}).top,specs[id].top+10*p.bonus[0])
+}
+const testCar=make([0])[0]
+Object.assign(testCar,{s:0,v:200,g:3})
+const testTrack={limit:s=>s>=624?140:320,angle:s=>s*.01}
+const early=upcomingCurve(testTrack,testCar,tyreEffect(testCar))
+assert.equal(early.seconds,3)
+assert.equal(early.target,154)
+console.log('Pilotos y aviso de curva OK')
+
+const vm=require('node:vm')
+let now=100,timer,cleared=false
+class FakeSocket{
+ static CONNECTING=0
+ static OPEN=1
+ constructor(url){this.url=url;this.readyState=0;this.bufferedAmount=0;this.sent=[]}
+ send(data){this.sent.push(JSON.parse(data))}
+ close(){this.readyState=3;this.onclose?.()}
+}
+const browser=vm.createContext({
+ document:{getElementById:()=>({getContext:()=>({})})},
+ Image:class{},names:[],WebSocket:FakeSocket,
+ location:{protocol:'https:',host:'example.test'},
+ performance:{now:()=>now},setInterval:fn=>(timer=fn,1),
+ clearInterval:()=>{cleared=true},console
+})
+const game=require('fs').readFileSync('game.js','utf8').split('function sound(){')[0]
+vm.runInContext(game,browser)
+vm.runInContext("state={code:'ABC',key:'secret',round:1,cars:[],players:[0],me:0,pings:[null]};screenMode='race';keys={w:true};startLive()",browser)
+timer()
+const first=vm.runInContext('live',browser)
+assert.equal(first.url,'wss://example.test/live')
+first.readyState=FakeSocket.OPEN;first.onopen()
+assert.equal(first.sent[0].keys.w,true)
+first.onmessage({data:JSON.stringify({round:1,time:2,cars:[{id:0,s:123}],players:[0],pings:[50]})})
+assert.equal(vm.runInContext('state.cars[0].s',browser),123)
+assert.equal(vm.runInContext('connection(state.pings[0])',browser),'Buena · 50 ms')
+assert.equal(vm.runInContext('connection(99)',browser),'Buena · 99 ms')
+assert.equal(vm.runInContext('connection(100)',browser),'Regular · 100 ms')
+assert.equal(vm.runInContext('connection(199)',browser),'Regular · 199 ms')
+assert.equal(vm.runInContext('connection(200)',browser),'Débil · 200 ms')
+assert.equal(vm.runInContext('connection(-1)',browser),'Sin conexión')
+assert.equal(vm.runInContext('connection(null)',browser),'Midiendo…')
+now+=4001;timer()
+assert.equal(vm.runInContext('live',browser),null)
+now+=2001;timer()
+const second=vm.runInContext('live',browser)
+assert.notEqual(first,second)
+first.onmessage({data:JSON.stringify({round:1,cars:[{id:0,s:999}]})})
+assert.equal(vm.runInContext('state.cars[0].s',browser),123)
+now+=5001;timer()
+assert.equal(vm.runInContext('live',browser),null)
+now+=2001;timer()
+const third=vm.runInContext('live',browser)
+third.readyState=FakeSocket.OPEN;third.onopen()
+now+=4001;timer()
+assert.equal(vm.runInContext('live',browser),null)
+vm.runInContext('stopLive()',browser)
+assert(cleared)
+console.log('Conexión en vivo, latencia y reconexión OK')
