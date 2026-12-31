@@ -8,9 +8,18 @@ const icons={
 const icon=n=>'<svg viewBox="0 0 24 24"><path d="'+icons[n]+'"/></svg>'
 const nameOf=i=>names[i].replace('_',' '),pad=n=>String(n).padStart(2,'0')
 const action=(label,fn,ic='',primary=false)=>`<button class="action ${primary?'primary':''}" onclick="${fn}">${ic?icon(ic):''}${label}${ic?icon('right'):''}</button>`
-function image(src){let a=new Image();a.src=src;return a}
-const art=names.map(n=>image('perosnajes/'+n+'/auto-y-piloto.png'))
-const sprites=names.map(n=>['avanzando','frenando','izquierda','derecha'].map(s=>image('perosnajes/'+n+'/sprites_movimiento/'+s+'.png')))
+const sprites=[]
+function loadSprites(ids=names.map((_,i)=>i)){
+ for(const id of ids){
+  if(sprites[id])continue
+  sprites[id]=['avanzando','frenando','izquierda','derecha'].map(s=>{
+   const img=new Image(),src='perosnajes/'+names[id]+'/sprites_movimiento/'+s+'.png'
+   img.onerror=()=>{console.error('No se pudo cargar '+src);notice('No se pudo cargar una imagen de la carrera')}
+   img.src=src
+   return img
+  })
+ }
+}
 let driver=0,screenMode='home',index=0,state,route,road,keys={},timer,epoch=0,muted=false,audio,osc,gain,loading=false,finished=false
 let live,liveTimer,liveAt=0,liveStarted=0,retryAt=0,httpPing=null,lastResponse=0,lastInputAt=0,lastInput=''
 function stopLive(){
@@ -75,7 +84,13 @@ function smoothCars(cars,shown,dt){
  return result
 }
 function inView(point,focus,radius){
- return Math.hypot(point.x-focus.x,point.y-focus.y)<=radius
+ const dx=point.x-focus.x,dy=point.y-focus.y
+ return dx*dx+dy*dy<=radius*radius
+}
+function visibleRegion(point,radius,width,height){
+ const x=Math.max(0,point.x-radius),y=Math.max(0,point.y-radius)
+ const right=Math.min(width,point.x+radius),bottom=Math.min(height,point.y+radius)
+ return right>x&&bottom>y?{x,y,width:right-x,height:bottom-y}:null
 }
 function sound(){
  if(!audio&&window.AudioContext){
@@ -94,11 +109,12 @@ function shell(html){
  ui.innerHTML=`<div class="shell"><header><div class="row"><i class="flag"></i>${screenMode==='home'?'Formula Omega': '<button onclick="home()">← Menú</button>'}</div><div class="row"><span class="status"><i class="dot"></i>${state&&!state.solo?'Sala '+state.code:'En línea'}</span><button class="square" title="Controles" onclick="help.showModal()">${icon('key')}</button><button class="square" id="sound" title="Sonido" onclick="toggleSound()">${icon(muted?'mute':'sound')}</button><button class="square" title="Pantalla completa" onclick="document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()">${icon('full')}</button></div></header>${html}<footer><button class="row" onclick="help.showModal()">${icon('key')} Controles</button><div class="row"><kbd>W</kbd> Acelerar <kbd>S</kbd> Frenar <kbd>A</kbd><kbd>D</kbd> Dirección <kbd>Shift</kbd> Turbo <kbd>Q / E</kbd> Marchas <kbd>M</kbd> Auto</div><span class="micro">FO　/　V.1.1</span></footer></div>`
 }
 function hero(){
- return `<div class="hero"><div class="num">${pad(index+1)}</div><img src="${art[index].src}" alt="${nameOf(index)}"><div class="carousel"><button class="square" aria-label="Anterior" onclick="change(-1)">${icon('left')}</button><div><small>Escudería　${pad(index+1)} / 07</small><b>${nameOf(index)}</b></div><button class="square" aria-label="Siguiente" onclick="change(1)">${icon('right')}</button></div><div class="bars">${names.map((_,i)=>'<i class="'+(index===i?'on':'')+'"></i>').join('')}</div>${screenMode==='select'?pilotMenu():''}</div>`
+ return `<div class="hero"><div class="num">${pad(index+1)}</div><img src="perosnajes/${names[index]}/auto-y-piloto.png" alt="${nameOf(index)}"><div class="carousel"><button class="square" aria-label="Anterior" onclick="change(-1)">${icon('left')}</button><div><small>Escudería　${pad(index+1)} / 07</small><b>${nameOf(index)}</b></div><button class="square" aria-label="Siguiente" onclick="change(1)">${icon('right')}</button></div><div class="bars">${names.map((_,i)=>'<i class="'+(index===i?'on':'')+'"></i>').join('')}</div>${screenMode==='select'?pilotMenu():''}</div>`
 }
 function change(d){
  if(loading)return
  index=(index+d+7)%7;driver=0;theme();document.querySelector('.hero').outerHTML=hero();if($('stats'))$('stats').outerHTML=stats();updateLobby()
+ if(screenMode==='select'&&state.tutorial)loadSprites([index])
 }
 function home(){
  document.onvisibilitychange=null
@@ -129,7 +145,9 @@ async function enter(op){
   road=null
   shell(`<div class="center"><small>${state.tutorial?'Tutorial':state.solo?'Carrera individual':'Sala '+state.code}　 /　 Circuito aleatorio</small><h1>${labels[state.map]}</h1><div class="tag" id="lapMenu">${lapMenu()}</div><div id="preview"></div><button class="action primary" id="next" disabled onclick="selectPage()">Cargando pista…</button></div>`)
   poll(token)
-  let csv=await fetch(base+'ruta.csv').then(r=>r.text())
+  const response=await fetch(base+'ruta.csv')
+  if(!response.ok)throw Error('No se pudo cargar el circuito ('+response.status+')')
+  const csv=await response.text()
   if(token!==epoch)return
   route=track(csv);road=buildCircuit(route,state.map);road.className='map';$('preview').replaceWith(road);$('next').disabled=false;$('next').textContent='Elegir piloto　›'
  }catch(e){if(token===epoch){notice(e.message);if(state)home()}}
@@ -178,7 +196,7 @@ function selectCompound(id){
 }
 function selectPage(){
  screenMode='select'
- shell(`<div class="center"><small>${labels[state.map]}　 ·　 ${state.tutorial?'Tutorial':state.solo?'Individual':'Sala '+state.code} · <span class="lapCount">${state.laps}</span> vueltas</small><h2>Elige tu piloto</h2><div class="garage">${hero()}${stats()}</div><div class="ready"><div class="rubberChoice"><div id="rubbers" role="group" aria-label="Neumáticos de salida"></div><div id="tyreInfo"></div></div><button class="action primary" id="pick" onclick="roomAction('pick')">Elegir</button></div><div id="taken" class="muted"></div></div>`);selectCompound(keys.next??1);updateLobby()
+ shell(`<div class="center"><small>${labels[state.map]}　 ·　 ${state.tutorial?'Tutorial':state.solo?'Individual':'Sala '+state.code} · <span class="lapCount">${state.laps}</span> vueltas</small><h2>Elige tu piloto</h2><div class="garage">${hero()}${stats()}</div><div class="ready"><div class="rubberChoice"><div id="rubbers" role="group" aria-label="Neumáticos de salida"></div><div id="tyreInfo"></div></div><button class="action primary" id="pick" onclick="roomAction('pick')">Elegir</button></div><div id="taken" class="muted"></div></div>`);selectCompound(keys.next??1);updateLobby();loadSprites(state.tutorial?[index]:undefined)
 }
 function lobby(){
  screenMode='lobby';shell(`<div class="center"><small>Comparte el código de sala</small><h1>${state.code}</h1><p>${labels[state.map]} · <span class="lapCount">${state.laps}</span> vueltas </p><div id="bots"></div><div class="roster" id="roster"></div><p id="wait"></p><button id="start" class="action primary" onclick="roomAction('start')">Iniciar carrera</button><button class="link" onclick="roomAction('change')">Cambiar piloto</button></div>`);updateLobby()
@@ -278,7 +296,7 @@ function controls(e,down){
 onkeydown=e=>controls(e,true);onkeyup=e=>controls(e,false);onblur=()=>{keys={g:keys.g,next:keys.next,pit:keys.pit};sendLiveInput()}
 window.addEventListener('pagehide',()=>{if(state)fetch('/api',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'leave',code:state.code,key:state.key})})})
 home()
-let practice
+let practice,miniPath
 function lesson(c,lap){
  const progress=Math.max(0,c.s/route.length-1)
  if(lap===1){
@@ -375,12 +393,16 @@ function compactHud(c,lap,limit){
 }
 function race(){
  practice=new Set()
+ loadSprites(state.cars.map(c=>c.id))
+ miniPath=new Path2D()
+ for(const [x,y] of route.pts)miniPath.lineTo(x*400/route.width,y*225/route.height)
+ miniPath.closePath()
  screenMode='race';world.style.display='block';keys={g:0,next:state.cars.find(c=>c.id===state.me).tyre,pit:0};theme()
  window.scrollTo(0,0)
  ui.innerHTML=`<div class="hud ${touchMode()?'touch':''}">${mobilePanel()}<div class="board ${state.tutorial?"guide":""}" id="board"></div><section class="clock" id="clock"></section><section id="tyres"></section><section id="weather"></section><section class="speed" id="speed"></section><div class="warning" id="warning"></div><canvas id="mini" width="400" height="225"></canvas><button class="exit square" title="Salir de la carrera" onclick="home()">${icon('exit')}</button></div>`
  bindTouch()
  startLive()
- let token=epoch,prev=performance.now(),cam,shown=new Map(),boom=0,refresh=0,pace=0,particles=[],lastHit=0
+ let token=epoch,prev=performance.now(),cam,shown=new Map(),boom=0,refresh=0,pace=0,particles=[],lastHit=0,skids=[],lastSkid=0
  function frame(now){
   if(token!==epoch||finished)return
   let dt=Math.min((now-prev)/1000,.1);prev=now
@@ -397,16 +419,23 @@ function race(){
   let player=cars.find(c=>c.id===state.me),p=route.pose(player.s,player.l)
   let a=route.angle(player.s+7,35)
   cam=cam??a;cam+=Math.atan2(Math.sin(a-cam),Math.cos(a-cam))*(1-Math.exp(-dt*14))
+  const viewRadius=(Math.hypot(W/2,Math.max(carY,H-carY))+50)/zoom+100
   ctx.fillStyle=road.verge;ctx.fillRect(0,0,W,H);ctx.save()
   ctx.translate(W*.5+shake*Math.sin(now),carY+shake*Math.cos(now));ctx.scale(zoom,zoom);ctx.rotate(-cam-Math.PI/2);ctx.translate(-p.x,-p.y)
-  ctx.drawImage(road,0,0,route.width,route.height)
-  if(me.drift||me.brake&&me.v>100||me.slide>.3){
-   const m=road.getContext('2d')
-   m.fillStyle='#0c101627'
-   for(const side of [-7,7]){
-    const z=route.pose(player.s-13,player.l+side)
-    m.save();m.translate(z.x,z.y);m.rotate(z.a);m.fillRect(-4,-1.6,8,3.2);m.restore()
-   }
+  const visible=visibleRegion(p,viewRadius,route.width,route.height)
+  if(visible){
+   const sx=road.width/route.width,sy=road.height/route.height
+   ctx.drawImage(road,visible.x*sx,visible.y*sy,visible.width*sx,visible.height*sy,visible.x,visible.y,visible.width,visible.height)
+  }
+  if((me.drift||me.brake&&me.v>100||me.slide>.3)&&now-lastSkid>=25){
+   for(const side of [-7,7])skids.push(route.pose(player.s-13,player.l+side))
+   if(skids.length>800)skids.splice(0,skids.length-800)
+   lastSkid=now
+  }
+  ctx.fillStyle='#0c101627'
+  for(const z of skids){
+   if(!inView(z,p,viewRadius))continue
+   ctx.save();ctx.translate(z.x,z.y);ctx.rotate(z.a);ctx.fillRect(-4,-1.6,8,3.2);ctx.restore()
   }
   // World-space tyre smoke and impact sparks.
   if(me.hits>lastHit||((me.slide>.12||me.brake||me.drift)&&me.v>40)){
@@ -425,7 +454,6 @@ function race(){
    ctx.beginPath();ctx.arc(b.x,b.y,b.sparks?1.4:2+b.age*17,0,7);ctx.fill()
   }
   ctx.globalAlpha=1
-  const viewRadius=(Math.hypot(W/2,Math.max(carY,H-carY))+50)/zoom+100
   for(const c of cars){
    if(c.out||c.done)continue
    let q=route.pose(c.s,c.l),self=c.id===me.id
@@ -457,7 +485,10 @@ function race(){
     ctx.fillStyle='#23cbff';ctx.beginPath();ctx.moveTo(-3,17);ctx.lineTo(0,29+Math.sin(now*.08)*3);ctx.lineTo(3,17);ctx.fill()
     ctx.fillStyle='white';ctx.fillRect(-1,17,2,6)
    }
-   ctx.shadowColor="#0009";ctx.shadowBlur=4;ctx.shadowOffsetY=3;ctx.drawImage(sprites[c.id][sprite],-20,-20,40,40)
+   ctx.shadowColor="#0009";ctx.shadowBlur=4;ctx.shadowOffsetY=3
+   const carImage=sprites[c.id][sprite]
+   if(carImage.complete&&carImage.naturalWidth)ctx.drawImage(carImage,-20,-20,40,40)
+   else{ctx.fillStyle=colors[c.id];ctx.fillRect(-8,-16,16,32)}
    ctx.shadowBlur=0;ctx.shadowOffsetY=0
    for(const side of [-1,1])for(const y of [-10,12]){
     const replacing=c.pit?.phase==='service'
@@ -515,7 +546,7 @@ function race(){
    }ctx.globalAlpha=1
   }
   if(gain){gain.gain.value=muted||me.out||me.done?0:.065;osc.frequency.value=me.stun?39:52+Math.min(140,me.v/gears[me.g-1].cap*140)}
-  if(now>refresh){hud(me);refresh=now+60}
+  if(now>refresh){hud(me);refresh=now+100}
   if(me.done||boom>1){finished=true;results(me);return}
   requestAnimationFrame(frame)
  }
@@ -552,9 +583,13 @@ function conditions(c){
 }
 function hud(c){
  const t=state.time,total=state.laps,lap=Math.min(total,Math.max(1,Math.floor(c.s/route.length)+1))
- $('board').innerHTML=state.tutorial?lesson(c,lap):'<small>Posiciones</small>'+ranks()
- $('clock').innerHTML=`<small>Vuelta ${lap} / ${total}</small><b>${stamp(Math.max(0,t))}</b>`
- conditions(c)
+ const mobile=touchMode(),showBoard=!mobile||$('board').classList.contains('peek')
+ const board=state.tutorial?lesson(c,lap):showBoard?'<small>Posiciones</small>'+ranks():''
+ if(showBoard)$('board').innerHTML=board
+ if(!mobile){
+  $('clock').innerHTML=`<small>Vuelta ${lap} / ${total}</small><b>${stamp(Math.max(0,t))}</b>`
+  conditions(c)
+ }
  const rubber=tyreEffect(c,state.weather.water)
  let limit=320,brakeNow=false
  for(let d=0;d<Math.max(120,c.v*1.65);d+=10){
@@ -568,18 +603,17 @@ function hud(c){
  if(turn&&t>.65&&!c.out&&!c.stun&&!c.recovery&&c.heat<=12){
   warn=turn.dir+' '+(turn.seconds>.1?turn.seconds.toFixed(1)+' s · ':'')+(brakeNow?'FRENA · ':'')+Math.round(turn.target)+' km/h'
  }
- if(touchMode())compactHud(c,lap,limit)
- tyrePanel(c,lap===total)
+ if(mobile)compactHud(c,lap,limit)
+ else tyrePanel(c,lap===total)
  if(c.pit)warn=c.pit.phase==='service'?'BOXES · '+c.pit.left.toFixed(1)+' s':c.pit.phase==='entry'?'ENTRADA A BOXES':'¡VUELVE A PISTA!'
  $('warning').textContent=warn
+ if(mobile)return
  $('speed').innerHTML=`<div class="line"><small>${c.auto?'Auto':'Manual'}</small><small style="color:${c.hits>=7?'salmon':'white'}">Choques ${c.hits}/10</small></div><div class="line"><em>${c.g}</em><div><b>${Math.round(c.v)}</b> km/h</div></div><div class="bar"><div style="width:${Math.max(0,Math.min(100,100*c.v/(c.g===4?raceSpec(c).top:gears[c.g-1].cap)))}%;background:${c.heat?'tomato':'var(--accent)'}"></div></div><div class="line"><span>${c.heat?'E ↑ '+remaining+' s':gears[c.g-1].label}</span><span>${limit<320?'↷ '+limit:'Recta'}</span></div><div class="hints">Q −　 E +　 M · ${c.auto?"Manual":"Auto"}</div><div class="line turbo"><small>Shift · Turbo</small><b style="font-size:16px">${c.cool?Math.ceil(c.cool)+" s":Math.round(c.fuel*20)+"%"}</b></div><div class="bar"><div style="background:#40eaff;width:${c.cool?(20-c.cool)*5:c.fuel*20}%"></div></div>`
  if(!c.pit&&!c.out){
   if(!c.auto)$('speed').insertAdjacentHTML('beforeend','<div class="gearTip">'+(manualBonus(c)?'Aceleración +15 %'+(c.g<4?' · Curva +10 km/h':''):'Marcha sugerida · '+suggested(c.v)+'ª')+'</div>')
   if(c.hits>=5)$('speed').insertAdjacentHTML('afterbegin','<div class="pullTip"><b>Dirección dañada →</b><div class="lane"><i style="left:'+Math.max(1,Math.min(99,50+c.l*1.43))+'%"></i></div>Corrige con A'+(lap<total?' · P para boxes':'')+'</div>')
  }
- const m=$('mini').getContext('2d');m.clearRect(0,0,400,225);m.strokeStyle='#bdcbd7';m.lineWidth=5;m.beginPath()
- for(let [x,y] of route.pts)m.lineTo(x*400/route.width,y*225/route.height)
- m.closePath();m.stroke()
+ const m=$('mini').getContext('2d');m.clearRect(0,0,400,225);m.strokeStyle='#bdcbd7';m.lineWidth=5;m.stroke(miniPath)
  for(const b of [...state.cars].sort((a,b)=>Number(a.id===c.id)-Number(b.id===c.id))){
   if(b.out)continue
   let q=route.pose(b.s,b.l);m.fillStyle=colors[b.id];m.beginPath();m.arc(q.x*400/route.width,q.y*225/route.height,b.id===c.id?10:6,0,7);m.fill()
@@ -661,3 +695,4 @@ function refreshResults(){
  $('votes').textContent=[pending?'Esperando a los demás pilotos…':'',state.solo?'':state.ready.length+' / '+state.players.length+' listos para la revancha'].filter(Boolean).join(' · ')
  $('finalRanks').innerHTML=ranks()
 }
+window.gameReady=true

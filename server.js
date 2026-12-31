@@ -20,6 +20,7 @@ const routes=new Map(maps.map(name=>{
  }
 }))
 const tracks=Array.from(routes.values(),csv=>track(csv))
+const routeTags=new Map(Array.from(routes,([path,csv])=>[path,'"'+crypto.createHash('sha256').update(csv).digest('hex')+'"']))
 const rooms=new Map(),port=Number(process.env.PORT||4878)
 function restartIfReady(r){
  if(!r.players.length||!r.cars||!r.players.every(p=>p.ready))return
@@ -142,6 +143,15 @@ setInterval(()=>{
   }
  }
 },1000/60)
+function notModified(req,res,etag){
+ res.setHeader('Cache-Control','public, max-age=0, must-revalidate')
+ res.setHeader('ETag',etag)
+ if((req.method==='GET'||req.method==='HEAD')&&req.headers['if-none-match']?.split(',').some(tag=>tag.trim()===etag||tag.trim()==='*')){
+  res.writeHead(304);res.end()
+  return true
+ }
+ return false
+}
 const server=http.createServer(async(req,res)=>{
  if(req.url==='/api'&&req.method==='POST'&&req.headers['content-type']==='application/json'){
   res.setHeader('Content-Type','application/json')
@@ -155,14 +165,30 @@ const server=http.createServer(async(req,res)=>{
  const path=req.url==='/'?'index.html':req.url.slice(1)
  if(routes.has(path)){
   res.setHeader('Content-Type','text/csv; charset=utf-8')
+  if(notModified(req,res,routeTags.get(path)))return
   return res.end(routes.get(path))
  }
- if(!/^(index\.html|logo\.png|style\.css|motor\.js|circuito\.js|game\.js|(?:mapas|perosnajes)\/[\w/-]+\.(?:png|csv))$/.test(path)||!fs.existsSync(path)){res.writeHead(404);return res.end()}
+ if(!/^(index\.html|logo\.png|style\.css|motor\.js|circuito\.js|game\.js|(?:mapas|perosnajes)\/[\w/-]+\.(?:png|csv))$/.test(path)){res.writeHead(404);return res.end()}
+ let stat
+ try{stat=await fs.promises.stat(path)}
+ catch(err){
+  if(err.code==='ENOENT'||err.code==='ENOTDIR'){res.writeHead(404);return res.end()}
+  console.error('Error al consultar '+path,err);res.writeHead(500);return res.end()
+ }
+ if(!stat.isFile()){res.writeHead(404);return res.end()}
  res.setHeader('Content-Type',({html:'text/html',js:'text/javascript',css:'text/css',png:'image/png',csv:'text/csv'})[path.split('.').pop()])
- fs.createReadStream(path).pipe(res)
+ if(notModified(req,res,`W/"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`))return
+ const stream=fs.createReadStream(path)
+ stream.on('error',err=>{
+  console.error('Error al enviar '+path,err)
+  if(res.headersSent)res.destroy(err)
+  else{res.writeHead(500);res.end()}
+ })
+ stream.pipe(res)
 }).listen(port,'0.0.0.0',()=>{
- console.log('Formula Omega http://localhost:'+port)
- for(let list of Object.values(os.networkInterfaces()))for(let ip of list)if(ip.family==='IPv4'&&!ip.internal)console.log('Red local http://'+ip.address+':'+port)
+ const activePort=server.address().port
+ console.log('Formula Omega http://localhost:'+activePort)
+ for(let list of Object.values(os.networkInterfaces()))for(let ip of list)if(ip.family==='IPv4'&&!ip.internal)console.log('Red local http://'+ip.address+':'+activePort)
 })
 
 

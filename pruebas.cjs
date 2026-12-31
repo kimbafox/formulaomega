@@ -179,6 +179,7 @@ console.log('Pilotos y aviso de curva OK')
 
 const vm=require('node:vm')
 let now=100,timer,cleared=false
+const createdImages=[]
 class FakeSocket{
  static CONNECTING=0
  static OPEN=1
@@ -188,13 +189,19 @@ class FakeSocket{
 }
 const browser=vm.createContext({
  document:{getElementById:()=>({getContext:()=>({})})},
- Image:class{},names:[],WebSocket:FakeSocket,
+ Image:class{constructor(){createdImages.push(this)}},names:['Artika','Bonsay'],WebSocket:FakeSocket,
  location:{protocol:'https:',host:'example.test'},
  performance:{now:()=>now},setInterval:fn=>(timer=fn,1),
  clearInterval:()=>{cleared=true},console
 })
 const game=require('fs').readFileSync('game.js','utf8').split('function sound(){')[0]
 vm.runInContext(game,browser)
+assert.equal(createdImages.length,0)
+vm.runInContext('loadSprites([0]);loadSprites([0])',browser)
+assert.equal(createdImages.length,4)
+assert(createdImages.every(img=>img.src.includes('sprites_movimiento')))
+vm.runInContext('loadSprites([1])',browser)
+assert.equal(createdImages.length,8)
 vm.runInContext("state={code:'ABC',key:'secret',round:1,cars:[],players:[0],me:0,pings:[null]};screenMode='race';keys={w:true};startLive()",browser)
 timer()
 const first=vm.runInContext('live',browser)
@@ -246,4 +253,31 @@ assert.equal(smoothing.remaining.length,1)
 assert.equal(smoothing.remaining[0],1)
 assert.equal(vm.runInContext('inView({x:3,y:4},{x:0,y:0},5)',browser),true)
 assert.equal(vm.runInContext('inView({x:3,y:4},{x:0,y:0},4)',browser),false)
-console.log('Conexión, controles inmediatos, interpolación y visibilidad OK')
+const region=vm.runInContext('visibleRegion({x:5,y:8},10,100,100)',browser)
+assert.equal(region.x,0);assert.equal(region.y,0)
+assert.equal(region.width,15);assert.equal(region.height,18)
+assert.equal(vm.runInContext('visibleRegion({x:120,y:20},5,100,100)',browser),null)
+console.log('Carga diferida, conexión, controles, interpolación y visibilidad OK')
+
+const loaderScript=require('fs').readFileSync('index.html','utf8').match(/<script>([\s\S]*?)<\/script>/)[1]
+function loaderTest(ready,imageWidth){
+ const elements={loadingScreen:{hidden:false},loadingMessage:{},loadingRetry:{hidden:true}}
+ const timers=[],handlers={}
+ const context=vm.createContext({
+  document:{getElementById:id=>elements[id],querySelectorAll:()=>[{naturalWidth:imageWidth}]},
+  window:{gameReady:ready,addEventListener:(name,fn)=>{handlers[name]=fn}},
+  setTimeout:(fn,delay)=>(timers.push({fn,delay}),timers.length),clearTimeout:()=>{}
+ })
+ vm.runInContext(loaderScript,context)
+ handlers.load()
+ return {elements,timers}
+}
+const loaded=loaderTest(true,100)
+assert.equal(loaded.elements.loadingMessage.textContent,'¡Listo!')
+loaded.timers.find(t=>t.delay===250).fn()
+assert(loaded.elements.loadingScreen.hidden)
+const failed=loaderTest(false,100)
+assert.equal(failed.elements.loadingMessage.textContent,'No se pudo iniciar el juego')
+assert.equal(failed.elements.loadingRetry.hidden,false)
+assert.equal(loaderTest(true,0).elements.loadingRetry.hidden,false)
+console.log('Pantalla de carga y recuperación OK')

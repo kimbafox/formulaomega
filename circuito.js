@@ -66,7 +66,7 @@ function buildCircuit(route,id){
  stroke(100,'#27303a');stroke(94,'#eceadf');stroke(89,'#484e54');stroke(78,'#41474e')
  stroke(48,'#393f46');stroke(39,'#41474e');stroke(27,'#393f46');stroke(19,'#41474e')
  // Fine aggregate on asphalt and grass.
- for(let i=0;i<width*height/24.5;i++)rect(rand()*width,rand()*height,rand()*2+.4,1,i%2?'#ffffff13':'#0000001b')
+ for(let i=0;i<width*height/98;i++)rect(rand()*width,rand()*height,rand()*2+.4,1,i%2?'#ffffff13':'#0000001b')
  for(let s=60;s<route.length;s+=245){
   let side=rand()>.5?1:-1,p=route.pose(s,side*69)
   if(Math.cos(route.angle(s-40)-route.angle(s+40))<.985)continue
