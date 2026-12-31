@@ -208,3 +208,65 @@ body.gamepadNav :focus{outline:3px solid white;outline-offset:3px}.gamepadHint{f
 #musicToggle{font: bold 21px Arial}.hud #musicToggle{position:absolute;right:2%;top:calc(3% + 51px);pointer-events:auto;background:#0a1122cf}.touch #musicToggle{top:8px;right:60px;height:44px}
 .hud:not(.touch) #musicToggle{top:3%;right:calc(2% + 54px)}.hud .raceGraphics{right:calc(2% + 106px)}@media(max-width:600px){header .row{gap:4px}header .square{width:35px}}
 #enableAudio{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);z-index:90;background:#4ce0ff;color:#071221;font:700 14px Arial;padding:12px 20px;border-radius:24px;white-space:nowrap}#enableAudio[hidden]{display:none}
+
+#orientationNotice{display:none}
+@media(orientation:portrait) and (any-pointer:coarse){
+ #orientationNotice:not([hidden]){position:fixed;z-index:91;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;width:max-content;max-width:90vw;padding:6px 6px 6px 12px;border:1px solid #6c8499;border-radius:8px;background:#101b2bf2;color:white;font-size:13px;box-shadow:0 3px 14px #0009}
+ #orientationNotice button{min-width:36px;min-height:36px;font-size:22px}
+}
+@media(any-pointer:coarse) and (max-width:650px){
+ .garage{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:center;gap:8px;width:100%}
+ .garage #drivers{gap:3px}.garage #drivers button{flex:1;min-width:0;width:auto;font-size:10px}
+ .garage #drivers button img{height:48px}.garage #drivers button span{padding:4px 1px}
+ .garage .carousel{gap:4px}.garage .carousel div{min-width:0;flex:1}.garage .carousel b{font-size:14px}
+ .garage .hero>img{height:70px;max-height:18vh}.garage .bars{margin:3px}
+ #stats{padding:8px}#stats .profile{margin-bottom:4px}#stats .profile img{width:32px;height:40px}
+ #stats .profile h3{font-size:13px;margin:2px 0}#stats .line{font-size:11px}#stats strong{font-size:13px}
+ #stats .meter{height:5px;margin:3px 0 5px}#stats .maxima{padding-top:3px;font-size:11px}
+ #stats .maxima span{font-size:10px}
+}
+@media(orientation:landscape) and (max-height:520px) and (any-pointer:coarse){
+ .shell{padding:0 3%}
+ header{height:44px;min-height:44px}header .square{width:40px;height:40px}header .row{gap:6px}
+ .shell footer{display:none}
+ .home{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:12px;width:100%}
+ .home .menu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;width:100%;align-content:center}
+ .home .logo{grid-column:1/-1;width:min(180px,55%);margin:0 auto 2px}
+ .home .menu .action{height:44px;min-width:0;margin:0;padding:0 8px;gap:4px;font-size:12px}
+ .home .menu .action svg{width:15px;height:15px;flex-shrink:0}
+ .home .menuGraphics{margin:0;font-size:10px;padding:4px}
+ .home #gamepadStatus{grid-column:1/-1;margin:0;font-size:10px}
+ .home .hero{width:100%}.home .hero>img{width:100%;max-height:28vh;object-fit:contain}
+ .home .carousel{gap:6px}.home .carousel div{min-width:0}.home .carousel b{font-size:15px}
+ .home .carousel .square{width:40px;height:40px}.home .bars{margin:4px}
+ .center:has(.garage){padding:2px 0}
+ .center:has(.garage)>small{font-size:9px;letter-spacing:1px}
+ .center:has(.garage) h2{font-size:18px;margin:2px 0}
+ .center:has(.garage) .selectionTimer{font-size:10px;margin:1px 0}
+ .garage{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:10px;width:min(96vw,900px);margin:2px auto}
+ .garage .hero>img{width:100%;height:min(13vh,50px);object-fit:contain}
+ .garage .carousel{gap:4px}.garage .carousel div{min-width:0;flex:1}.garage .carousel b{font-size:14px}
+ .garage .carousel .square{width:40px;height:40px}.garage .bars{margin:2px}
+ .garage #drivers{gap:4px}.garage #drivers button{flex:1;min-width:0;width:auto;font-size:10px}
+ .garage #drivers button img{height:38px}.garage #drivers button span{padding:3px 1px}
+ #stats{padding:6px 9px}#stats .profile{margin-bottom:3px}#stats .profile img{width:24px;height:30px}
+ #stats .profile h3{font-size:13px;margin:2px 0}#stats .line{font-size:11px}#stats strong{font-size:13px}
+ #stats .meter{height:4px;margin:2px 0 4px}#stats .maxima{padding-top:2px;font-size:11px}
+ #stats .maxima span{font-size:10px}
+ .center:has(.garage) .ready{display:flex;flex-direction:row;flex-wrap:nowrap;gap:8px;width:100%}
+ .center:has(.garage) .rubberChoice{flex:1;min-width:0}
+ .center:has(.garage) #rubbers{flex-wrap:nowrap;gap:3px}
+ .center:has(.garage) #rubbers button{flex:1;min-width:0;min-height:36px;padding:4px 2px;font-size:9px;gap:3px}
+ .center:has(.garage) #rubbers i{width:11px;height:11px;flex-shrink:0}
+ .center:has(.garage) #tyreInfo{margin-top:3px;font-size:10px}
+ .center:has(.garage) #pick{flex:0 0 110px;min-width:0;height:44px;margin:0}
+ .center:has(.garage) #taken{font-size:10px}
+ .center:has(#lapMenu){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:repeat(5,auto);align-content:center;column-gap:12px;padding:4px 0}
+ .center:has(#lapMenu)>small{grid-column:2;grid-row:1;font-size:10px}
+ .center:has(#lapMenu)>h1{grid-column:2;grid-row:2;font-size:24px;margin:4px 0}
+ .center:has(#lapMenu)>#lapMenu{grid-column:2;grid-row:3;gap:4px}
+ .center:has(#lapMenu)>#lapMenu button{min-width:44px;padding:7px;font-size:13px}
+ .center:has(#lapMenu)>.selectionTimer{grid-column:2;grid-row:4;margin:3px 0}
+ .center:has(#lapMenu)>#next{grid-column:2;grid-row:5;height:44px}
+ .center:has(#lapMenu)>#preview,.center:has(#lapMenu)>canvas.map{grid-column:1;grid-row:1/6;width:100%;max-height:65vh;height:auto;margin:0;object-fit:contain}
+}

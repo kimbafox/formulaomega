@@ -218,6 +218,10 @@ for(const map of maps){
   return sum+Math.hypot(x-u,y-v)
  },0)
  const route=track(csv)
+ const widths=Array.from({length:1000},(_,i)=>route.halfWidth(route.length*i/1000))
+ assert(Math.abs(Math.min(...widths)-roadHalfWidth)<.001)
+ assert(Math.max(...widths)>roadHalfWidth+9)
+ assert.equal(route.halfWidth(-10),route.halfWidth(route.length-10))
  assert(Math.abs(route.length/length-2.25)<.0001)
  assert(route.pts.every(([x,y])=>x>0&&x<route.width&&y>0&&y<route.height))
 }

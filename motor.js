@@ -50,7 +50,26 @@ function track(csv){
   let delta=Math.acos(Math.cos(angle(s+32)-angle(s-32)))
   return Math.round(Math.max(85,Math.min(320,112/Math.sqrt(delta+.01))))
  }
- return {length,pose,angle,limit,pts,width:3200*circuitScale,height:1800*circuitScale}
+ // Smooth the widening across the approach and exit, including the lap seam.
+ const count=Math.ceil(length/16),spacing=length/count
+ const bends=Array.from({length:count},(_,i)=>{
+  const s=i*spacing
+  const turn=Math.acos(Math.cos(angle(s+64)-angle(s-64)))
+  return Math.min(1,Math.max(0,(turn-.12)/.58))
+ })
+ const widths=bends.map((_,i)=>{
+  let extra=0
+  for(let j=-10;j<=10;j++){
+   const taper=(1+Math.cos(j*Math.PI/11))/2
+   extra=Math.max(extra,bends[(i+j+count)%count]*taper)
+  }
+  return roadHalfWidth+10*extra
+ })
+ function halfWidth(s){
+  const f=((s%length+length)%length)/spacing,i=Math.floor(f)
+  return widths[i%count]*(1-f+i)+widths[(i+1)%count]*(f-i)
+ }
+ return {length,pose,angle,limit,halfWidth,pts,width:3200*circuitScale,height:1800*circuitScale}
 }
 const gears=[
  {cap:110,power:108,grip:34,turn:80,label:'Salida'},
@@ -278,7 +297,7 @@ function step(cars,t,time,dt,inputs,totalLaps=laps,water=0){
    const angle=c.heading-t.pose(c.s,0).a
    c.s+=distance*Math.cos(angle)
    c.l+=distance*Math.sin(angle)
-   if(Math.abs(c.l)>roadHalfWidth){hit(c);c.l=Math.sign(c.l)*20*roadScale}
+   if(Math.abs(c.l)>(t.halfWidth?.(c.s)??roadHalfWidth)){hit(c);c.l=Math.sign(c.l)*20*roadScale}
   }else c.s+=distance
   if(c.request&&c.s>=lap*t.length){
    const used=new Set(cars.filter(b=>b.pit).map(b=>b.pit.slot))
@@ -299,7 +318,8 @@ function step(cars,t,time,dt,inputs,totalLaps=laps,water=0){
   if(a.heading!==null)p.a=a.heading
   if(Math.abs(x*Math.cos(p.a)+y*Math.sin(p.a))<32&&Math.abs(y*Math.cos(p.a)-x*Math.sin(p.a))<15){
    hit(a);hit(b)
-   let m=Math.max(-roadHalfWidth+10,Math.min(roadHalfWidth-10,(a.l+b.l)/2)),side=a.l>b.l?9:-9
+   const edge=t.halfWidth?Math.min(t.halfWidth(a.s),t.halfWidth(b.s)):roadHalfWidth
+   let m=Math.max(-edge+10,Math.min(edge-10,(a.l+b.l)/2)),side=a.l>b.l?9:-9
    a.l=m+side;b.l=m-side
   }
  }

@@ -179,7 +179,8 @@ function motionFrame(cars,dt,now){
   if(after<0){
    const distance=Math.min(.08,displayTime-latest.time)*c.v*1.04
    const angle=c.heading==null?0:c.heading-route.pose(c.s,0).a
-   return {...c,s:c.s+distance*Math.cos(angle),l:Math.max(-roadHalfWidth,Math.min(roadHalfWidth,c.l+distance*Math.sin(angle)))}
+   const s=c.s+distance*Math.cos(angle),edge=route?.halfWidth?.(s)??roadHalfWidth
+   return {...c,s,l:Math.max(-edge,Math.min(edge,c.l+distance*Math.sin(angle)))}
   }
   const b=next.cars.find(x=>x.id===c.id),a=before?.cars.find(x=>x.id===c.id)
   if(!b||b.pit||a?.pit)return c

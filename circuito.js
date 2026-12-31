@@ -61,7 +61,32 @@ function buildCircuit(route,id){
  }
  for(let [x,y] of route.pts)path.lineTo(x,y)
  path.closePath();g.lineJoin='round'
- function stroke(w,color,dash=[]){g.strokeStyle=color;g.lineWidth=w*roadScale;g.setLineDash(dash);g.stroke(path)}
+ // Group consecutive sections at matching widths when baking the circuit.
+ const bends=[]
+ let section
+ for(let s=0;s<route.length;s+=8){
+  const extra=Math.round(route.halfWidth(s+4)-roadHalfWidth)
+  if(!extra){section=null;continue}
+  if(section?.extra!==extra){
+   section={extra,start:s,path:new Path2D()}
+   bends.push(section)
+   const p=route.pose(s)
+   section.path.moveTo(p.x,p.y)
+  }
+  const p=route.pose(Math.min(route.length,s+8))
+  section.path.lineTo(p.x,p.y)
+ }
+ function stroke(w,color,dash=[]){
+  g.strokeStyle=color;g.lineWidth=w*roadScale;g.setLineDash(dash);g.stroke(path)
+  if(w<78||w===173)return
+  g.lineCap=dash.length?'butt':'round'
+  for(const bend of bends){
+   g.lineWidth=w*roadScale+2*bend.extra
+   if(dash.length)g.lineDashOffset=bend.start
+   g.stroke(bend.path)
+  }
+  g.lineDashOffset=0;g.lineCap='butt'
+ }
  stroke(173,'#17222b77');stroke(166,'#d9e2e5');stroke(162,'#2c3544');stroke(158,accent,[38,38])
  stroke(149,sand);stroke(134,'#394954');stroke(131,'#619489');stroke(124,'#fff',[1,12])
  stroke(118,'#243347');stroke(115,'#f0eee3');stroke(115,'#ce3638',[14,14])
@@ -70,7 +95,7 @@ function buildCircuit(route,id){
  // Fine aggregate on asphalt and grass.
  for(let i=0;i<width*height/(lightGraphics?196:98);i++)rect(rand()*width,rand()*height,rand()*2+.4,1,i%2?'#ffffff13':'#0000001b')
  for(let s=60;s<route.length;s+=245){
-  let side=rand()>.5?1:-1,p=route.pose(s,side*69*roadScale)
+  let side=rand()>.5?1:-1,p=route.pose(s,side*(69*roadScale+route.halfWidth(s)-roadHalfWidth))
   if(Math.cos(route.angle(s-40)-route.angle(s+40))<.985)continue
   g.save();g.translate(p.x,p.y);g.rotate(p.a+(side>0?Math.PI:0))
   rect(-40,-5,80,10,'#0c1627');rect(-39,-4,3,8,accent)
