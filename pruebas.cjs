@@ -141,7 +141,7 @@ function cornerTest(brake){
  c.g=4;c.s=0;c.v=255
  const bend={...flat,limit:s=>s>=145&&s<300?120:320}
  for(let i=0;i<200;i++){
-  const slowing=brake&&c.s<145&&c.v>126
+  const slowing=brake&&c.s<145&&c.v>180
   tick([c],bend,i/60,1/60,new Map([[0,{w:!slowing,s:slowing}]]))
  }
  return c.s
@@ -151,6 +151,31 @@ assert(cornerTest(true)>cornerTest(false))
 console.log('Clima, agarre, frenada y vueltas OK')
 
 const {track,maps,cornerSpeed}=require('./motor')
+{
+ const [car]=make([0])
+ Object.assign(car,{s:0,l:0,v:100})
+ tick([car],flat,1,.05,new Map([[0,{d:true}]]))
+ assert(car.heading>0&&car.l>0)
+ const heading=car.heading,lateral=car.l
+ tick([car],flat,2,.05,new Map([[0,{}]]))
+ assert.equal(car.heading,heading)
+ assert(car.l>lateral)
+ tick([car],flat,3,.05,new Map([[0,{a:true}]]))
+ assert(car.heading<heading)
+ Object.assign(car,{heading:Math.PI,l:0,v:100,cd:0})
+ const previous=car.s
+ tick([car],flat,4,.05,new Map([[0,{}]]))
+ assert(car.s<previous)
+}
+{
+ const [car]=make([0])
+ Object.assign(car,{s:0,l:0,v:250,g:4})
+ const bend={...flat,limit:()=>85}
+ tick([car],bend,1,.01,new Map([[0,{w:true}]]))
+ assert(car.v>=180)
+ for(let i=0;i<120;i++)tick([car],bend,2+i/60,1/60,new Map([[0,{s:true}]]))
+ assert(car.v<180)
+}
 function drive(hits,input,v=180){
  const c=make([0])[0]
  Object.assign(c,{hits,v,g:3,l:0})
@@ -164,7 +189,7 @@ assert(drive(9,{}).l>drive(5,{}).l)
 assert(drive(9,{a:true}).l<0)
 const manual=drive(0,{g:3,w:true}),automatic=drive(0,{w:true})
 assert(Math.abs((manual.v-180)/(automatic.v-180)-1.15)<.001)
-assert.equal(cornerSpeed(manual,130,tyreEffect(manual))-cornerSpeed(automatic,130,tyreEffect(automatic)),10)
+assert.equal(cornerSpeed(manual,180,tyreEffect(manual))-cornerSpeed(automatic,180,tyreEffect(automatic)),10)
 assert(drive(0,{g:3}).v<drive(0,{}).v)
 for(const map of maps){
  const csv=require('fs').readFileSync('mapas/'+map+'/ruta.csv','utf8')
@@ -190,7 +215,7 @@ Object.assign(testCar,{s:0,v:200,g:3})
 const testTrack={limit:s=>s>=624?140:320,angle:s=>s*.01}
 const early=upcomingCurve(testTrack,testCar,tyreEffect(testCar))
 assert.equal(early.seconds,3)
-assert.equal(early.target,154)
+assert.equal(early.target,180)
 console.log('Pilotos y aviso de curva OK')
 
 const vm=require('node:vm')
@@ -295,6 +320,23 @@ vm.runInContext('updateGamepad()',browser)
 input=controllerSocket.sent[controllerSocket.sent.length-1].keys
 assert.equal(input.w,true);assert.notEqual(input.d,true)
 vm.runInContext('stopLive();resetGamepad()',browser)
+const navigation=[]
+browser.gamepadMenuMove=direction=>navigation.push(direction)
+browser.gamepadMenuConfirm=()=>navigation.push('confirm')
+browser.gamepadMenuBack=()=>navigation.push('back')
+browser.document.hasFocus=()=>true
+pad.buttons.forEach(button=>{button.pressed=false;button.value=0})
+pad.axes=[0,0]
+vm.runInContext("screenMode='home';updateGamepad()",browser)
+pad.buttons[13].pressed=true;vm.runInContext('updateGamepad();updateGamepad()',browser)
+pad.buttons[13].pressed=false;vm.runInContext('updateGamepad()',browser)
+pad.buttons[0].pressed=true;vm.runInContext('updateGamepad();updateGamepad()',browser)
+pad.buttons[0].pressed=false;pad.buttons[1].pressed=true;vm.runInContext('updateGamepad()',browser)
+assert.deepEqual(navigation,['down','confirm','back'])
+assert.equal(vm.runInContext("controlName('P')",browser),'△')
+vm.runInContext("useInput('keyboard')",browser)
+assert.equal(vm.runInContext("controlName('P')",browser),'P')
+vm.runInContext('resetGamepad()',browser)
 console.log('Mando, pulsaciones únicas, teclado y desconexión OK')
 const smoothing=vm.runInContext(`(()=>{
  const shown=new Map()

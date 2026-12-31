@@ -1,5 +1,5 @@
 const names=['Artika','Bonsay','Chambaya','Netherware','Omegacraft','Omeganetics','Protocolo_Omega'],
-maps=['Rusia','China','Espana','Estados_Unidos','Canada','Italia'], laps=40, maxHits=30
+maps=['Rusia','China','Espana','Estados_Unidos','Canada','Italia'], laps=40, maxHits=30, minCornerSpeed=180
 // Each team spends 24 points on straight speed, cornering and acceleration.
 const specs=[
  [8,8,8],[7,10,7],[6,8,10],[10,7,7],[9,9,6],[7,9,8],[9,6,9]
@@ -122,7 +122,7 @@ function upcomingCurve(t,c,rubber){
 }
 function cornerSpeed(c,limit,rubber){
  if(limit>=320)return Infinity
- return Math.max(55,limit+gears[c.g-1].grip+raceSpec(c).grip+rubber.grip+(manualBonus(c)&&c.g<4?10:0)+(c.drift?30:0))
+ return Math.max(minCornerSpeed,limit+gears[c.g-1].grip+raceSpec(c).grip+rubber.grip+(manualBonus(c)&&c.g<4?10:0)+(c.drift?30:0))
 }
 // The pit lane starts just beyond the lap line. Service time runs on the race clock.
 function pitStep(c,dt){
@@ -151,7 +151,7 @@ function pitStep(c,dt){
  }
 }
 function grid(ids){
- return ids.map((id,i)=>({id,tyre:1,wear:0,stops:0,pit:null,request:false,next:1,s:-24-48*Math.floor(i/2),l:i%2?16:-16,v:0,g:1,hits:0,stun:0,auto:true,drift:false,draft:0,slide:0,recovery:0,heat:0,fuel:5,cool:0,boost:false,cd:0,done:0,out:false,reason:'',brake:false,turn:0}))
+ return ids.map((id,i)=>({id,tyre:1,wear:0,stops:0,pit:null,request:false,next:1,s:-24-48*Math.floor(i/2),l:i%2?16:-16,heading:null,v:0,g:1,hits:0,stun:0,auto:true,drift:false,draft:0,slide:0,recovery:0,heat:0,fuel:5,cool:0,boost:false,cd:0,done:0,out:false,reason:'',brake:false,turn:0}))
 }
 function step(cars,t,time,dt,inputs,totalLaps=laps,water=0){
  function hit(c){
@@ -166,7 +166,7 @@ function step(cars,t,time,dt,inputs,totalLaps=laps,water=0){
    c.cool=Math.max(0,c.cool-dt)
    if(c.cool<1e-8){c.cool=0;c.fuel=5}
   }
-  if(c.pit){pitStep(c,dt);continue}
+  if(c.pit){c.heading=null;pitStep(c,dt);continue}
   const rubber=tyreEffect(c,water)
   c.recovery=Math.max(0,c.recovery-dt)
   const lap=Math.floor(Math.max(0,c.s)/t.length)+1
@@ -208,7 +208,7 @@ function step(cars,t,time,dt,inputs,totalLaps=laps,water=0){
    // Missing the braking point costs exit speed. Lifting or braking early avoids this.
    if(excess>22&&!c.recovery){
     c.recovery=Math.min(1.65,.65+excess/150)
-    c.v=safe*(excess>60?.66:.82)
+    c.v=Math.max(minCornerSpeed,safe*(excess>60?.66:.82))
     c.boost=false
    }else if(excess>0)c.v=Math.max(safe,c.v-350*c.slide*dt)
    const redline=!c.auto&&(k.w||c.boost)&&!k.s&&c.g<4&&c.v>=cap-2
@@ -218,14 +218,14 @@ function step(cars,t,time,dt,inputs,totalLaps=laps,water=0){
     c.stun=2.2;c.heat=0;c.v*=.48
    }
    if(c.stun){c.boost=false;c.v=Math.min(c.v,72,cap*.7)}
-   const steering=Math.min(gear.turn*Math.max(.48,1+(spec.grip+rubber.grip)/160)*(c.drift?1.14:1),c.v*1.4)*(1-.35*c.slide)
-   // Positive lateral distance always points to the driver's right.
-   const pull=Math.min(steering*.55,steeringPull(c))
-   c.l+=(c.turn*steering+pull)*dt
-   if(Math.abs(c.l)>34){hit(c);c.l=Math.sign(c.l)*20}
+   const steering=1.6*Math.min(1,c.v/80)*Math.max(.48,1+(spec.grip+rubber.grip)/160)*(c.drift?1.14:1)*(1-.35*c.slide)
+   const pull=Math.min(steering*.55,steeringPull(c)/90)
+   c.heading=c.heading??t.pose(c.s,0).a
+   c.heading=Math.atan2(Math.sin(c.heading+(c.turn*steering+pull)*dt),Math.cos(c.heading+(c.turn*steering+pull)*dt))
   }else{
+   c.heading=null
    let target=spec.top*.87*rubber.speed+tow
-   for(let d=0;d<260;d+=20)target=Math.min(target,Math.max(55,t.limit(c.s+d)*1.12+rubber.grip+spec.grip)+d*.62*rubber.braking)
+   for(let d=0;d<260;d+=20)target=Math.min(target,Math.max(minCornerSpeed,t.limit(c.s+d)*1.12+rubber.grip+spec.grip)+d*.62*rubber.braking)
    // Keep a lane unless there is slower traffic ahead, including lapped cars.
    let lane=c.lane??(c.l<0?-20:20)
    const traffic=[]
@@ -255,13 +255,18 @@ function step(cars,t,time,dt,inputs,totalLaps=laps,water=0){
   const distance=c.v*dt*1.04
   const stress=1+(c.drift?.85:0)+c.slide*.6+(c.boost?.35:0)+(c.brake?.25:0)
   c.wear=Math.min(1,c.wear+distance*stress*rubber.abrasion/(t.length*compounds[c.tyre].life))
-  c.s+=distance
+  if(k){
+   const angle=c.heading-t.pose(c.s,0).a
+   c.s+=distance*Math.cos(angle)
+   c.l+=distance*Math.sin(angle)
+   if(Math.abs(c.l)>34){hit(c);c.l=Math.sign(c.l)*20}
+  }else c.s+=distance
   if(c.request&&c.s>=lap*t.length){
    const used=new Set(cars.filter(b=>b.pit).map(b=>b.pit.slot))
    let slot=0
    while(used.has(slot))slot++
    const duration=3+.45*c.hits
-   c.s=lap*t.length;c.request=false
+   c.s=lap*t.length;c.request=false;c.heading=null
    c.pit={line:c.s,x:0,slot,box:49+43*(slot%4),side:82+46*Math.floor(slot/4),
     from:c.l,phase:'entry',left:duration,duration,tyre:c.next}
   }
@@ -272,6 +277,7 @@ function step(cars,t,time,dt,inputs,totalLaps=laps,water=0){
   if(a.pit||b.pit||a.out||b.out||a.done||b.done)continue
   if(Math.abs(a.s-b.s)>60&&Math.abs(a.s-b.s)%t.length>60&&Math.abs(a.s-b.s)%t.length<t.length-60)continue
   let p=t.pose(a.s,a.l),q=t.pose(b.s,b.l),x=q.x-p.x,y=q.y-p.y
+  if(a.heading!==null)p.a=a.heading
   if(Math.abs(x*Math.cos(p.a)+y*Math.sin(p.a))<32&&Math.abs(y*Math.cos(p.a)-x*Math.sin(p.a))<15){
    hit(a);hit(b)
    let m=Math.max(-24,Math.min(24,(a.l+b.l)/2)),side=a.l>b.l?9:-9
@@ -279,6 +285,6 @@ function step(cars,t,time,dt,inputs,totalLaps=laps,water=0){
   }
  }
 }
-if(typeof module!='undefined')module.exports={track,grid,step,maps,names,laps,maxHits,specs,compounds,tyreEffect,makeWeather,advanceWeather,cornerSpeed,preferred,steeringPull,manualBonus,upcomingCurve,drivers,raceSpec}
+if(typeof module!='undefined')module.exports={track,grid,step,maps,names,laps,maxHits,minCornerSpeed,specs,compounds,tyreEffect,makeWeather,advanceWeather,cornerSpeed,preferred,steeringPull,manualBonus,upcomingCurve,drivers,raceSpec}
 
 

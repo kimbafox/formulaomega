@@ -25,7 +25,21 @@ let lightGraphics=false
 try{lightGraphics=localStorage.getItem('formulaOmegaGraphics')==='light'}
 catch(err){console.warn('No se pudo leer la preferencia gráfica',err)}
 let live,liveTimer,liveAt=0,liveStarted=0,retryAt=0,httpPing=null,lastResponse=0,lastInputAt=0,lastInput='',syncFailures=0,reconnecting=false
-let gamepadInput={},gamepadIndex=null,gamepadButtons=[],gamepadUnavailable=false
+let gamepadInput={},gamepadIndex=null,gamepadButtons=[],gamepadDirections={},gamepadUnavailable=false,editingCode=false,inputMode='keyboard'
+function controlName(key){
+ const names={W:'R2',S:'L2','A / D':'Stick izquierdo',Espacio:'○',Shift:'×',Q:'L1',E:'R1',M:'Options',T:'□',P:'△'}
+ return inputMode==='gamepad'?(names[key]||key):key
+}
+function inputHints(){
+ return inputMode==='gamepad'?'<kbd>R2</kbd> Acelerar <kbd>L2</kbd> Frenar <kbd>Stick</kbd> Dirección <kbd>×</kbd> Turbo <kbd>L1 / R1</kbd> Marchas <kbd>△</kbd> Boxes':
+  '<kbd>W</kbd> Acelerar <kbd>S</kbd> Frenar <kbd>A</kbd><kbd>D</kbd> Dirección <kbd>Shift</kbd> Turbo <kbd>Q / E</kbd> Marchas <kbd>M</kbd> Auto'
+}
+function useInput(mode){
+ if(inputMode===mode)return
+ inputMode=mode
+ const hints=$('inputHints')
+ if(hints)hints.innerHTML=inputHints()
+}
 function gameKeys(){
  const input={...keys}
  for(const key of ['w','s','a','d','shift','space'])if(gamepadInput[key])input[key]=true
@@ -44,26 +58,94 @@ function gamepadStatus(pads=readGamepads()){
   pads.length?'Mando sin configuración estándar compatible':'Mando: conecta uno y pulsa un botón'
 }
 function resetGamepad(){
- gamepadInput={};gamepadIndex=null;gamepadButtons=[]
+ gamepadInput={};gamepadIndex=null;gamepadButtons=[];gamepadDirections={};editingCode=false
+}
+function gamepadMenuMove(direction){
+ document.body.classList.add('gamepadNav')
+ if(editingCode){
+  const input=$('code'),alphabet='0123456789ABCDEF',pos=input.selectionStart
+  if(direction==='left'||direction==='right'){
+   const next=Math.max(0,Math.min(input.value.length,5,pos+(direction==='left'?-1:1)))
+   input.setSelectionRange(next,Math.min(next+1,input.value.length))
+  }else{
+   const current=alphabet.indexOf((input.value[pos]||'').toUpperCase())
+   const next=current<0?0:(current+(direction==='up'?1:-1)+alphabet.length)%alphabet.length
+   input.setRangeText(alphabet[next],pos,Math.min(pos+1,input.value.length),'select')
+   input.dispatchEvent(new Event('input',{bubbles:true}))
+  }
+  return
+ }
+ const root=$('help').open?$('help'):ui
+ const items=[...root.querySelectorAll('button:not(:disabled),input:not(:disabled),summary')]
+  .filter(el=>el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden')
+ if(!items.length)return
+ const current=items.indexOf(document.activeElement),step=direction==='up'||direction==='left'?-1:1
+ const preferred=items.findIndex(el=>el.matches('.menu .action,.center .action,.again .action'))
+ const next=current<0?(preferred<0?0:preferred):(current+step+items.length)%items.length
+ items[next].focus()
+}
+function gamepadMenuConfirm(){
+ document.body.classList.add('gamepadNav')
+ const target=document.activeElement
+ if(target===$('code')){
+  if(editingCode){
+   editingCode=false;target.setSelectionRange(target.value.length,target.value.length)
+   target.form.querySelector('button[type="submit"],button:not([type])').focus()
+  }else{
+   editingCode=true
+   const pos=Math.min(target.selectionStart,5)
+   target.setSelectionRange(pos,Math.min(pos+1,target.value.length))
+   notice('Cruceta: editar código · ×: confirmar · □: borrar')
+  }
+ }else if(target?.matches('button:not(:disabled),summary'))target.click()
+ else gamepadMenuMove('down')
+}
+function gamepadMenuBack(){
+ if(editingCode){editingCode=false;notice('Edición de código cerrada');return}
+ if($('help').open){$('help').close();return}
+ if(screenMode==='select'){mapPage();showMapTrack()}
+ else if(screenMode==='lobby')roomAction('change')
+ else if(screenMode!=='home')home()
+}
+function gamepadMenu(current,directions){
+ for(const direction of ['up','down','left','right']){
+  if(directions[direction]&&!gamepadDirections[direction]){gamepadMenuMove(direction);break}
+ }
+ if(current[0]&&!gamepadButtons[0])gamepadMenuConfirm()
+ if(current[1]&&!gamepadButtons[1])gamepadMenuBack()
+ if(editingCode&&current[2]&&!gamepadButtons[2]){
+  const input=$('code'),pos=input.selectionStart
+  if(pos<input.value.length)input.setRangeText('',pos,pos+1,'start')
+  else if(pos>0)input.setRangeText('',pos-1,pos,'start')
+  input.dispatchEvent(new Event('input',{bubbles:true}))
+ }
 }
 function updateGamepad(){
- const pads=readGamepads(),pad=pads.find(p=>p.mapping==='standard')
- if(!pad||document.hidden||!document.hasFocus()||navigator.onLine===false){
+ const pads=readGamepads(),pad=pads.find(p=>p.mapping==='standard'),racing=screenMode==='race'&&!finished
+ if(!pad||document.hidden||!document.hasFocus()||(racing&&navigator.onLine===false)){
   if(gamepadIndex!==null){resetGamepad();sendLiveInput()}
   return
  }
  const pressed=i=>!!pad.buttons[i]&&(pad.buttons[i].pressed||pad.buttons[i].value>.5)
  const current=pad.buttons.map((_,i)=>pressed(i))
- const next={w:pressed(7),s:pressed(6),a:(pad.axes[0]||0)<-.25||pressed(14),d:(pad.axes[0]||0)>.25||pressed(15),shift:pressed(0),space:pressed(1)}
- const changed=JSON.stringify(next)!==JSON.stringify(gamepadInput)
- gamepadInput=next
- if(gamepadIndex===pad.index){
-  for(const [button,key] of [[4,'q'],[5,'e'],[2,'t'],[3,'p'],[9,'m']]){
-   if(current[button]&&!gamepadButtons[button])controls({key,code:'',preventDefault(){}},true)
+ if(current.some(Boolean)||pad.axes.some(axis=>Math.abs(axis)>.25))useInput('gamepad')
+ const directions={left:(pad.axes[0]||0)<-.55||pressed(14),right:(pad.axes[0]||0)>.55||pressed(15),
+  up:(pad.axes[1]||0)<-.55||pressed(12),down:(pad.axes[1]||0)>.55||pressed(13)}
+ if(racing){
+  const next={w:pressed(7),s:pressed(6),a:(pad.axes[0]||0)<-.25||pressed(14),d:(pad.axes[0]||0)>.25||pressed(15),shift:pressed(0),space:pressed(1)}
+  const changed=JSON.stringify(next)!==JSON.stringify(gamepadInput)
+  gamepadInput=next
+  if(gamepadIndex===pad.index){
+   for(const [button,key] of [[4,'q'],[5,'e'],[2,'t'],[3,'p'],[9,'m']]){
+    if(current[button]&&!gamepadButtons[button])controls({key,code:'',preventDefault(){}},true)
+   }
   }
+  if(changed)sendLiveInput()
+ }else{
+  gamepadInput={}
+  if(gamepadIndex===pad.index)gamepadMenu(current,directions)
  }
- gamepadIndex=pad.index;gamepadButtons=current
- if(changed)sendLiveInput()
+ gamepadIndex=pad.index;gamepadButtons=current;gamepadDirections=directions
 }
 function stopLive(){
  clearInterval(liveTimer);liveTimer=null
@@ -120,7 +202,8 @@ function smoothCars(cars,shown,dt){
  const f=1-Math.exp(-dt*30)
  const result=cars.map(c=>{
   const old=shown.get(c.id)||c
-  return {...c,s:old.s+(c.s-old.s)*f,l:old.l+(c.l-old.l)*f}
+  const heading=c.heading==null?null:old.heading==null?c.heading:old.heading+Math.atan2(Math.sin(c.heading-old.heading),Math.cos(c.heading-old.heading))*f
+  return {...c,s:old.s+(c.s-old.s)*f,l:old.l+(c.l-old.l)*f,heading}
  })
  shown.clear()
  for(const car of result)shown.set(car.id,car)
@@ -206,7 +289,8 @@ function theme(){
  document.body.style.setProperty('--rgb',c.slice(1).match(/../g).map(x=>parseInt(x,16)).join(','))
 }
 function shell(html){
- ui.innerHTML=`<div class="shell"><header><div class="row"><i class="flag"></i>${screenMode==='home'?'Formula Omega': '<button onclick="home()">← Menú</button>'}</div><div class="row"><span class="status"><i class="dot"></i>${state&&!state.solo?'Sala '+state.code:'En línea'}</span><button class="square" title="Controles" onclick="help.showModal()">${icon('key')}</button><button class="square" id="sound" title="Sonido" onclick="toggleSound()">${icon(muted?'mute':'sound')}</button><button class="square" title="Pantalla completa" onclick="document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()">${icon('full')}</button></div></header>${html}<footer><button class="row" onclick="help.showModal()">${icon('key')} Controles</button><div class="row"><kbd>W</kbd> Acelerar <kbd>S</kbd> Frenar <kbd>A</kbd><kbd>D</kbd> Dirección <kbd>Shift</kbd> Turbo <kbd>Q / E</kbd> Marchas <kbd>M</kbd> Auto</div><span class="micro">FO　/　V.1.1</span></footer></div>`
+ editingCode=false
+ ui.innerHTML=`<div class="shell"><header><div class="row"><i class="flag"></i>${screenMode==='home'?'Formula Omega': '<button onclick="home()">← Menú</button>'}</div><div class="row"><span class="status"><i class="dot"></i>${state&&!state.solo?'Sala '+state.code:'En línea'}</span><button class="square" title="Controles" onclick="help.showModal()">${icon('key')}</button><button class="square" id="sound" title="Sonido" onclick="toggleSound()">${icon(muted?'mute':'sound')}</button><button class="square" title="Pantalla completa" onclick="document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()">${icon('full')}</button></div></header>${html}<footer><button class="row" onclick="help.showModal()">${icon('key')} Controles</button><div class="row" id="inputHints">${inputHints()}</div><span class="micro">FO　/　V.1.1</span></footer></div>`
 }
 function hero(){
  return `<div class="hero"><div class="num">${pad(index+1)}</div><img src="perosnajes/${names[index]}/auto-y-piloto.webp" alt="${nameOf(index)}"><div class="carousel"><button class="square" aria-label="Anterior" onclick="change(-1)">${icon('left')}</button><div><small>Escudería　${pad(index+1)} / 07</small><b>${nameOf(index)}</b></div><button class="square" aria-label="Siguiente" onclick="change(1)">${icon('right')}</button></div><div class="bars">${names.map((_,i)=>'<i class="'+(index===i?'on':'')+'"></i>').join('')}</div>${screenMode==='select'?pilotMenu():''}</div>`
@@ -229,7 +313,7 @@ function home(){
  gamepadStatus()
 }
 function joinPage(){
- screenMode='join';shell(`<form class="center" onsubmit="event.preventDefault();enter('join')"><small>Multijugador</small><h1>Unirse a sala</h1><input id="code" placeholder="Código" maxlength="6" required autocomplete="off"><button class="action primary">Entrar</button></form>`);$('code').focus()
+ screenMode='join';shell(`<form class="center" onsubmit="event.preventDefault();enter('join')"><small>Multijugador</small><h1>Unirse a sala</h1><input id="code" placeholder="Código" maxlength="6" required autocomplete="off"><p class="gamepadHint">Mando: × edita el código; cruceta cambia letras y posición; □ borra; × confirma.</p><button class="action primary">Entrar</button></form>`);$('code').focus()
 }
 async function send(op,id){
  const started=performance.now()
@@ -418,13 +502,15 @@ function controls(e,down){
   if(e.key==='ArrowLeft')change(-1);if(e.key==='ArrowRight')change(1)
  }
 }
-onkeydown=e=>controls(e,true);onkeyup=e=>controls(e,false);onblur=()=>{keys={g:keys.g,next:keys.next,pit:keys.pit};resetGamepad();sendLiveInput()}
+onkeydown=e=>{useInput('keyboard');controls(e,true)};onkeyup=e=>controls(e,false);onblur=()=>{keys={g:keys.g,next:keys.next,pit:keys.pit};resetGamepad();sendLiveInput()}
 window.addEventListener('gamepadconnected',e=>{
+ if(e.gamepad.mapping==='standard')useInput('gamepad')
  gamepadStatus()
  notice(e.gamepad.mapping==='standard'?'Mando detectado':'Mando sin configuración estándar compatible')
 })
 window.addEventListener('gamepaddisconnected',e=>{
  if(e.gamepad.index===gamepadIndex){resetGamepad();sendLiveInput()}
+ if(!readGamepads().some(pad=>pad.mapping==='standard'))useInput('keyboard')
  gamepadStatus();notice('Mando desconectado')
 })
 window.addEventListener('offline',()=>{
@@ -433,6 +519,7 @@ window.addEventListener('offline',()=>{
 window.addEventListener('online',()=>{retryAt=0})
 const previousSession=readSession()
 home()
+setInterval(()=>{if(screenMode!=='race'||finished)updateGamepad()},50)
 async function restoreSession(saved){
  const token=++epoch
  screenMode='reconnecting';state={code:saved.code,key:saved.key};keys=savedControls(saved)
@@ -478,13 +565,13 @@ function lesson(c,lap){
  }else{
   if(c.boost)practice.add('Shift')
  }
- const steps=lap===1?[['W','Acelera hasta 40 km/h'],['A / D','Toca para cambiar de carril'],['S','Frena antes de una curva'],['Espacio','Derrapa en curva a más de 85 km/h'],['P','Pide boxes · T elige neumáticos']]:
+ const steps=lap===1?[['W','Acelera hasta 40 km/h'],['A / D','Gira para dirigir el auto'],['S','Frena antes de una curva'],['Espacio','Derrapa en curva a más de 85 km/h'],['P','Pide boxes · '+controlName('T')+' elige neumáticos']]:
  [['Q','Reduce antes de una curva'],['E','Sube al salir de la curva'],['Shift','Usa el turbo en recta'],['M','Vuelve a automático']]
  const done=steps.every(([key])=>practice.has(key))
  return '<small>Tutorial · '+lap+' / 2</small><h3>'+(lap===1?'Conducción':'Caja y turbo')+'</h3>'+
- steps.map(([key,tip])=>'<div class="task '+(practice.has(key)?'ok':'')+'"><kbd>'+key+'</kbd> '+tip+(practice.has(key)?' ✓':'')+'</div>').join('')+
+ steps.map(([key,tip])=>'<div class="task '+(practice.has(key)?'ok':'')+'"><kbd>'+controlName(key)+'</kbd> '+tip+(practice.has(key)?' ✓':'')+'</div>').join('')+
  '<div class="bar"><div style="width:'+Math.min(100,Math.max(0,100*(lap===1?c.s/route.length:progress)))+'%"></div></div><div class="tip">'+
- (done?'¡Bien! Completa la vuelta.':lap===1?'El auto sigue la pista. Evita los bordes.':'También puedes usar 1, 2, 3 y 4.')+'</div>'
+ (done?'¡Bien! Completa la vuelta.':lap===1?'Dirige el auto por la pista y evita los bordes.':inputMode==='gamepad'?'Usa L1 y R1 para cambiar.':'También puedes usar 1, 2, 3 y 4.')+'</div>'
 }
 function drawRain(now,w,h,weather){
  const {water,rain}=weather
@@ -535,6 +622,7 @@ function bindTouch(){
  root.onpointerdown=e=>{
   const btn=e.target.closest('[data-control]')
   if(!btn)return
+  useInput('keyboard')
   e.preventDefault()
   btn.setPointerCapture(e.pointerId)
   active.set(e.pointerId,btn)
@@ -555,6 +643,7 @@ function compactHud(c,lap,limit,fps){
  '<div style="color:'+r.color+'">'+r.name+' · '+Math.floor(c.wear*100)+'% desgaste</div>'+
  '<div>Agua '+Math.floor(wet*100)+'% · '+(wet<.25?'Secos':compounds[preferred(wet)].name)+'</div>'+
  '<div>FPS '+(fps??'--')+' · Ping: '+myConnection()+'</div>'+
+ (inputMode==='gamepad'?'<div>R2 Gas · L2 Freno · △ Boxes</div>':'')+
  (c.hits>=5?'<b style="color:#ffbb58">Dirección dañada · corrige ◀</b>':'')
  const label=(k,v)=>{const btn=document.querySelector('[data-control="'+k+'"]');if(btn.textContent!==v)btn.textContent=v}
  label('board',state.tutorial?'Guía':'Tabla')
@@ -598,7 +687,7 @@ function race(restoredControls){
   const shake=Math.max(0,me.cd-1)*26
   let cars=smoothCars(state.cars,shown,dt)
   let player=cars.find(c=>c.id===state.me),p=route.pose(player.s,player.l)
-  let a=route.angle(player.s+7,35)
+  let a=player.heading??route.angle(player.s+7,35)
   cam=cam??a;cam+=Math.atan2(Math.sin(a-cam),Math.cos(a-cam))*(1-Math.exp(-dt*14))
   const viewRadius=(Math.hypot(W/2,Math.max(carY,H-carY))+50)/zoom+100
   ctx.fillStyle=road.verge;ctx.fillRect(0,0,W,H);ctx.save()
@@ -639,11 +728,10 @@ function race(restoredControls){
    if(c.out||c.done)continue
    let q=route.pose(c.s,c.l),self=c.id===me.id
    if(!self&&!inView(q,p,viewRadius))continue
-   ctx.save();ctx.translate(q.x,q.y);ctx.rotate((self?cam:q.a)+Math.PI/2)
-   if(self&&steeringPull(c))ctx.rotate(steeringPull(c)*.005*(c.turn<0?0:1))
+   ctx.save();ctx.translate(q.x,q.y);ctx.rotate((c.heading??q.a)+Math.PI/2)
    if(c.cd>0&&Math.sin(now*.035)>0)ctx.globalAlpha=.5
    let sprite=c.brake?1:c.turn<0?2:c.turn>0?3:0
-   if(sprite>=2)ctx.rotate((sprite===2?1:-1)*(self?.297:.2))
+   if(sprite>=2&&c.heading==null)ctx.rotate((sprite===2?1:-1)*(self?.297:.2))
    if(c.drift){
     const bend=Math.sin(route.angle(c.s+35)-route.angle(c.s-35))
     ctx.rotate(Math.sign(bend)*.2)
@@ -743,11 +831,11 @@ function tyrePanel(c,finalLap){
  const planned=keys.pit===c.stops+1
  const wear=Math.floor(c.wear*100)
  const meter=p?.phase==='service'?100*(1-p.left/p.duration):100-wear
- let info=finalLap?'Última vuelta':(planned?'P · Cancelar parada':'P · Pedir parada')
+ let info=finalLap?'Última vuelta':controlName('P')+(planned?' · Cancelar parada':' · Pedir parada')
  if(p)info=p.phase==='service'?'Reparando · '+p.left.toFixed(1)+' s':p.phase==='entry'?'Entrando a boxes':'Auto reparado'
  $('tyres').innerHTML='<div class="line"><small style="color:'+r.color+'">'+r.name+'</small><b>'+wear+'% desgaste</b></div>'+
  '<div class="bar"><div style="background:'+(wear>=75&&!p?'#ff6644':r.color)+';width:'+meter+'%"></div></div>'+
- (!finalLap||p?'<div class="line"><span>'+(p?'Cambio':'T · Próximos')+'</span><b style="color:'+next.color+'">'+next.name+'</b></div>':'')+
+ (!finalLap||p?'<div class="line"><span>'+(p?'Cambio':controlName('T')+' · Próximos')+'</span><b style="color:'+next.color+'">'+next.name+'</b></div>':'')+
  '<div class="line pitline"><b style="color:'+(p||planned?'#70f9c4':'white')+'">'+info+'</b><span>× '+c.stops+'</span></div>'+
  (p?'':planned?'<div class="pitnote">Entrada automática en meta</div>':!finalLap&&wear>=75?'<div class="pitnote">Agarre bajo · entra a boxes</div>':'')
 }
@@ -780,7 +868,7 @@ function hud(c,fps){
  }
  const turn=upcomingCurve(route,c,rubber)
  const remaining=Math.ceil(18-c.heat)
- let warn=t<0?Math.ceil(-t):t<.65?'¡YA!':c.out?'¡AUTO DESTRUIDO!':c.stun?c.reason+' · '+c.stun.toFixed(1)+' s':c.heat>12?'E · Sube marcha en '+remaining+' s':c.recovery?'CURVA RÁPIDA · PÉRDIDA DE AGARRE':c.drift&&c.slide<.2?'DERRAPE CONTROLADO':c.slide>.15?'DERRAPE · FRENA':brakeNow?'FRENA · '+limit+' km/h':c.draft>.1?'REBUFO +'+Math.round(c.draft*22)+' km/h':''
+ let warn=t<0?Math.ceil(-t):t<.65?'¡YA!':c.out?'¡AUTO DESTRUIDO!':c.stun?c.reason+' · '+c.stun.toFixed(1)+' s':c.heat>12?controlName('E')+' · Sube marcha en '+remaining+' s':c.recovery?'CURVA RÁPIDA · PÉRDIDA DE AGARRE':c.drift&&c.slide<.2?'DERRAPE CONTROLADO':c.slide>.15?'DERRAPE · FRENA':brakeNow?'FRENA · '+limit+' km/h':c.draft>.1?'REBUFO +'+Math.round(c.draft*22)+' km/h':''
  if(turn&&t>.65&&!c.out&&!c.stun&&!c.recovery&&c.heat<=12){
   warn=turn.dir+' '+(turn.seconds>.1?turn.seconds.toFixed(1)+' s · ':'')+(brakeNow?'FRENA · ':'')+Math.round(turn.target)+' km/h'
  }
@@ -789,10 +877,10 @@ function hud(c,fps){
  if(c.pit)warn=c.pit.phase==='service'?'BOXES · '+c.pit.left.toFixed(1)+' s':c.pit.phase==='entry'?'ENTRADA A BOXES':'¡VUELVE A PISTA!'
  $('warning').textContent=warn
  if(mobile)return
- $('speed').innerHTML=`<div class="line"><small>${c.auto?'Auto':'Manual'}</small><small style="color:${c.hits>=7?'salmon':'white'}">Choques ${c.hits}/${maxHits}</small></div><div class="line"><em>${c.g}</em><div><b>${Math.round(c.v)}</b> km/h</div></div><div class="bar"><div style="width:${Math.max(0,Math.min(100,100*c.v/(c.g===4?raceSpec(c).top:gears[c.g-1].cap)))}%;background:${c.heat?'tomato':'var(--accent)'}"></div></div><div class="line"><span>${c.heat?'E ↑ '+remaining+' s':gears[c.g-1].label}</span><span>${limit<320?'↷ '+limit:'Recta'}</span></div><div class="hints">Q −　 E +　 M · ${c.auto?"Manual":"Auto"}</div><div class="line turbo"><small>Shift · Turbo</small><b style="font-size:16px">${c.cool?Math.ceil(c.cool)+" s":Math.round(c.fuel*20)+"%"}</b></div><div class="bar"><div style="background:#40eaff;width:${c.cool?(20-c.cool)*5:c.fuel*20}%"></div></div>`
+ $('speed').innerHTML=`<div class="line"><small>${c.auto?'Auto':'Manual'}</small><small style="color:${c.hits>=7?'salmon':'white'}">Choques ${c.hits}/${maxHits}</small></div><div class="line"><em>${c.g}</em><div><b>${Math.round(c.v)}</b> km/h</div></div><div class="bar"><div style="width:${Math.max(0,Math.min(100,100*c.v/(c.g===4?raceSpec(c).top:gears[c.g-1].cap)))}%;background:${c.heat?'tomato':'var(--accent)'}"></div></div><div class="line"><span>${c.heat?controlName('E')+' ↑ '+remaining+' s':gears[c.g-1].label}</span><span>${limit<320?'↷ '+limit:'Recta'}</span></div><div class="hints">${inputMode==='gamepad'?'R2 acelerar · L2 frenar<br>Stick dirigir<br>':''}${controlName('Q')} −　 ${controlName('E')} +　 ${controlName('M')} · ${c.auto?"Manual":"Auto"}</div><div class="line turbo"><small>${controlName('Shift')} · Turbo</small><b style="font-size:16px">${c.cool?Math.ceil(c.cool)+" s":Math.round(c.fuel*20)+"%"}</b></div><div class="bar"><div style="background:#40eaff;width:${c.cool?(20-c.cool)*5:c.fuel*20}%"></div></div>`
  if(!c.pit&&!c.out){
   if(!c.auto)$('speed').insertAdjacentHTML('beforeend','<div class="gearTip">'+(manualBonus(c)?'Aceleración +15 %'+(c.g<4?' · Curva +10 km/h':''):'Marcha sugerida · '+suggested(c.v)+'ª')+'</div>')
-  if(c.hits>=5)$('speed').insertAdjacentHTML('afterbegin','<div class="pullTip"><b>Dirección dañada →</b><div class="lane"><i style="left:'+Math.max(1,Math.min(99,50+c.l*1.43))+'%"></i></div>Corrige con A'+(lap<total?' · P para boxes':'')+'</div>')
+  if(c.hits>=5)$('speed').insertAdjacentHTML('afterbegin','<div class="pullTip"><b>Dirección dañada →</b><div class="lane"><i style="left:'+Math.max(1,Math.min(99,50+c.l*1.43))+'%"></i></div>Corrige con '+(inputMode==='gamepad'?'stick izquierdo':'A')+(lap<total?' · '+controlName('P')+' para boxes':'')+'</div>')
  }
  const m=$('mini').getContext('2d');m.clearRect(0,0,400,225);m.strokeStyle='#bdcbd7';m.lineWidth=5;m.stroke(miniPath)
  for(const b of [...state.cars].sort((a,b)=>Number(a.id===c.id)-Number(b.id===c.id))){
