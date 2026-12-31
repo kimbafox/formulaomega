@@ -12,13 +12,20 @@ function image(src){let a=new Image();a.src=src;return a}
 const art=names.map(n=>image('perosnajes/'+n+'/auto-y-piloto.png'))
 const sprites=names.map(n=>['avanzando','frenando','izquierda','derecha'].map(s=>image('perosnajes/'+n+'/sprites_movimiento/'+s+'.png')))
 let driver=0,screenMode='home',index=0,state,route,road,keys={},timer,epoch=0,muted=false,audio,osc,gain,loading=false,finished=false
-let live,liveTimer,liveAt=0,liveStarted=0,retryAt=0,httpPing=null,lastResponse=0
+let live,liveTimer,liveAt=0,liveStarted=0,retryAt=0,httpPing=null,lastResponse=0,lastInputAt=0,lastInput=''
 function stopLive(){
  clearInterval(liveTimer);liveTimer=null
- const ws=live;live=null;liveAt=0
+ const ws=live;live=null;liveAt=0;lastInputAt=0;lastInput=''
  if(ws)ws.close()
 }
 function liveFresh(){return live?.readyState===WebSocket.OPEN&&liveAt>0&&performance.now()-liveAt<1500}
+function sendLiveInput(force=false){
+ if(!state||screenMode!=='race'||finished||live?.readyState!==WebSocket.OPEN||live.bufferedAmount>=2048)return
+ const input=JSON.stringify(keys)
+ if(!force&&input===lastInput)return
+ live.send(JSON.stringify({code:state.code,key:state.key,round:state.round,keys}))
+ lastInput=input;lastInputAt=performance.now()
+}
 function startLive(){
  stopLive();retryAt=0
  const token=epoch,round=state.round
@@ -27,14 +34,14 @@ function startLive(){
   const now=performance.now()
   if(live?.readyState===WebSocket.OPEN){
    if(now-(liveAt||liveStarted)>4000){live.close();return}
-   if(live.bufferedAmount<2048)live.send(JSON.stringify({code:state.code,key:state.key,round,keys}))
+   if(now-lastInputAt>=250)sendLiveInput(true)
   }else if(live?.readyState===WebSocket.CONNECTING&&now-liveStarted>5000){
    live.close()
   }else if(!live&&now>=retryAt){
    retryAt=now+2000
    const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/live')
    live=ws;liveStarted=now
-   ws.onopen=()=>{if(live===ws)ws.send(JSON.stringify({code:state.code,key:state.key,round,keys}))}
+   ws.onopen=()=>{if(live===ws)sendLiveInput(true)}
    ws.onmessage=e=>{
     if(live!==ws||token!==epoch||finished)return
     let data
@@ -56,6 +63,19 @@ function connection(ping){
 function myConnection(){
  if(!state||performance.now()-lastResponse>3000)return 'Sin conexión'
  return connection(state.pings?.[state.players.indexOf(state.me)])
+}
+function smoothCars(cars,shown,dt){
+ const f=1-Math.exp(-dt*30)
+ const result=cars.map(c=>{
+  const old=shown.get(c.id)||c
+  return {...c,s:old.s+(c.s-old.s)*f,l:old.l+(c.l-old.l)*f}
+ })
+ shown.clear()
+ for(const car of result)shown.set(car.id,car)
+ return result
+}
+function inView(point,focus,radius){
+ return Math.hypot(point.x-focus.x,point.y-focus.y)<=radius
 }
 function sound(){
  if(!audio&&window.AudioContext){
@@ -250,11 +270,12 @@ function controls(e,down){
    if(k==='q'||k==='e')keys.g=Math.max(1,Math.min(4,current+(k==='q'?-1:1)))
    if(/^(Digit|Numpad)[1-4]$/.test(e.code)){e.preventDefault();keys.g=Number(e.code.slice(-1))}
   }
+  sendLiveInput()
  }else if(down&&!$('help').open&&['home','select'].includes(screenMode)){
   if(e.key==='ArrowLeft')change(-1);if(e.key==='ArrowRight')change(1)
  }
 }
-onkeydown=e=>controls(e,true);onkeyup=e=>controls(e,false);onblur=()=>keys={g:keys.g,next:keys.next,pit:keys.pit}
+onkeydown=e=>controls(e,true);onkeyup=e=>controls(e,false);onblur=()=>{keys={g:keys.g,next:keys.next,pit:keys.pit};sendLiveInput()}
 window.addEventListener('pagehide',()=>{if(state)fetch('/api',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'leave',code:state.code,key:state.key})})})
 home()
 let practice
@@ -359,7 +380,7 @@ function race(){
  ui.innerHTML=`<div class="hud ${touchMode()?'touch':''}">${mobilePanel()}<div class="board ${state.tutorial?"guide":""}" id="board"></div><section class="clock" id="clock"></section><section id="tyres"></section><section id="weather"></section><section class="speed" id="speed"></section><div class="warning" id="warning"></div><canvas id="mini" width="400" height="225"></canvas><button class="exit square" title="Salir de la carrera" onclick="home()">${icon('exit')}</button></div>`
  bindTouch()
  startLive()
- let token=epoch,prev=performance.now(),cam,shown=[],boom=0,refresh=0,pace=0,particles=[],lastHit=0
+ let token=epoch,prev=performance.now(),cam,shown=new Map(),boom=0,refresh=0,pace=0,particles=[],lastHit=0
  function frame(now){
   if(token!==epoch||finished)return
   let dt=Math.min((now-prev)/1000,.1);prev=now
@@ -372,11 +393,7 @@ function race(){
   pace+=((me.v/380+(me.boost?.22:0))-pace)*(1-Math.exp(-dt*5))
   const zoom=baseZoom*(1-.26*pace)
   const shake=Math.max(0,me.cd-1)*26
-  let cars=state.cars.map((c,i)=>{
-   let old=shown[i]||c,f=1-Math.exp(-dt*30)
-   return {...c,s:old.s+(c.s-old.s)*f,l:old.l+(c.l-old.l)*f}
-  })
-  shown=cars
+  let cars=smoothCars(state.cars,shown,dt)
   let player=cars.find(c=>c.id===state.me),p=route.pose(player.s,player.l)
   let a=route.angle(player.s+7,35)
   cam=cam??a;cam+=Math.atan2(Math.sin(a-cam),Math.cos(a-cam))*(1-Math.exp(-dt*14))
@@ -408,9 +425,11 @@ function race(){
    ctx.beginPath();ctx.arc(b.x,b.y,b.sparks?1.4:2+b.age*17,0,7);ctx.fill()
   }
   ctx.globalAlpha=1
+  const viewRadius=(Math.hypot(W/2,Math.max(carY,H-carY))+50)/zoom+100
   for(const c of cars){
    if(c.out||c.done)continue
    let q=route.pose(c.s,c.l),self=c.id===me.id
+   if(!self&&!inView(q,p,viewRadius))continue
    ctx.save();ctx.translate(q.x,q.y);ctx.rotate((self?cam:q.a)+Math.PI/2)
    if(self&&steeringPull(c))ctx.rotate(steeringPull(c)*.005*(c.turn<0?0:1))
    if(c.cd>0&&Math.sin(now*.035)>0)ctx.globalAlpha=.5
