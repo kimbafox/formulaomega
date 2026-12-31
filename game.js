@@ -488,7 +488,7 @@ function home(){
  stopLive();resetGamepad();httpPing=null;lastResponse=0;syncFailures=0;reconnecting=false
  epoch++;state=null;keys={};loading=false;finished=false;screenMode='home';world.style.display='none';stopEngine()
  theme()
- shell(`<div class="home"><div class="menu"><img class="logo" src="logo.webp" alt="Formula Omega">${action('Jugar solo',"enter('solo')",'play',true)}${action('Crear sala',"enter('create')",'group')}${action('Unirse a sala','joinPage()','join')}${action('Tutorial',"enter('tutorial')",'key')}${graphicsButton('menuGraphics')}<div id="gamepadStatus" aria-live="polite"></div></div>${hero()}</div>`)
+ shell(`<div class="home"><div class="menu"><img class="logo" src="logo.webp" alt="Formula Omega">${action('Jugar solo',"enter('solo')",'play',true)}${action('Crear sala',"enter('create')",'group')}${action('Unirse a sala','joinPage()','join')}${action('Tutorial',"enter('tutorial')",'key')}${graphicsButton('menuGraphics')}<button class="graphicsButton menuGraphics layoutButton" onclick="editLayout()">Ajustar botones</button><div id="gamepadStatus" aria-live="polite"></div></div>${hero()}</div>`)
  gamepadStatus()
 }
 function joinPage(){
@@ -825,14 +825,129 @@ const touchMode=()=>matchMedia('(any-pointer:coarse)').matches||navigator.maxTou
 function mobilePanel(){
  const button=(key,label,cls='')=>'<button type="button" class="'+cls+'" data-control="'+key+'">'+label+'</button>'
  return '<div id="mobile"><div id="raceInfo"></div><div class="strategy">'+
- button('board','Tabla')+button('t','Gomas')+button('p','Boxes')+button('m','Modo')+graphicsButton('mobileGraphics')+'</div>'+
- '<div class="pad leftPad"><div>'+button('q','−')+button('e','+')+'</div><div>'+
+ button('board','Tabla')+button('t','Gomas')+button('p','Boxes')+button('m','Modo')+'</div>'+
+ '<div class="pad leftPad"><div id="manualKeys" hidden>'+button('q','−')+button('e','+')+'</div><div>'+
  button('a','◀','steer')+button('d','▶','steer')+'</div></div>'+
  '<div class="pad rightPad"><div>'+button(' ','Derrape','driftKey')+'</div><div>'+button('shift','Turbo','boostKey')+'</div><div>'+
  button('s','Freno','stopKey')+button('w','Gas','gasKey')+'</div></div></div>'
 }
+function layoutKey(){
+ return innerWidth>innerHeight?'horizontal':'vertical'
+}
+function readLayouts(){
+ try{
+  const stored=JSON.parse(localStorage.getItem('omega.controls.v1'))
+  return {horizontal:stored?.horizontal||{},vertical:stored?.vertical||{}}
+ }catch{return {horizontal:{},vertical:{}}}
+}
+function placeControls(root,layout){
+ const buttons=[...root.querySelectorAll('[data-control]')]
+ for(const button of buttons){
+  button.style.translate=''
+  button.style.scale=''
+  button.style.zIndex=''
+ }
+ const boxes=buttons.map(btn=>btn.getBoundingClientRect())
+ buttons.forEach((btn,i)=>{
+  const pos=layout[btn.dataset.control],box=boxes[i]
+  if(!pos||!box.width||![pos.x,pos.y,pos.size].every(Number.isFinite))return
+  const scale=Math.max(.7,Math.min(1.7,pos.size))
+  const dx=box.width*scale/2+3,dy=box.height*scale/2+3
+  const x=Math.max(dx,Math.min(innerWidth-dx,pos.x*innerWidth))
+  const y=Math.max(dy,Math.min(innerHeight-dy,pos.y*innerHeight))
+  btn.style.translate=(x-box.left-box.width/2)+'px '+(y-box.top-box.height/2)+'px'
+  btn.style.scale=scale
+  btn.style.zIndex='2'
+ })
+}
+function editLayout(){
+ const draft=readLayouts(),editor=document.createElement('dialog')
+ editor.id='layoutEditor'
+ editor.innerHTML='<div class="hud touch">'+mobilePanel()+
+  '<span class="reservedAudio square">♫</span><span class="reservedExit square">'+icon('exit')+'</span>'+
+  '<div class="editTools"><div class="editRow"><strong>Arrastra un botón</strong><button id="moveTools" title="Mover panel">↕</button></div>'+
+  '<div class="editRow"><label for="btnSize">Tamaño</label><input id="btnSize" type="range" min="70" max="170" step="5"><output></output></div>'+
+  '<div class="editRow"><button id="resetPad">Restablecer</button><button id="cancelPad">Cancelar</button><button id="savePad">Guardar</button></div></div></div>'
+ document.body.append(editor)
+ editor.showModal()
+ const root=editor.querySelector('#mobile'),tools=editor.querySelector('.editTools'),slider=$('btnSize')
+ $('manualKeys').hidden=false
+ $('raceInfo').innerHTML='<b>P1 · 1/10</b><br>185 km/h · Manual 2ª<br>Medios · 0% desgaste'
+ root.querySelector('.rightPad').insertAdjacentHTML('afterbegin','<canvas id="mini" width="400" height="225"></canvas>')
+ const m=$('mini').getContext('2d')
+ m.strokeStyle='#bed0dc';m.lineWidth=8
+ m.stroke(new Path2D('M70 170 Q20 145 70 88 L210 36 Q260 26 266 69 L280 102 Q376 91 354 155 Q350 180 280 175 Z'))
+ m.fillStyle='#41edff';m.fillRect(172,162,22,22)
+ root.querySelector('[data-control=t]').textContent='↻ Medios'
+ root.querySelector('[data-control=m]').textContent='Manual'
+ let selected=root.querySelector('.gasKey'),drag
+ function refresh(){
+  const layout=draft[layoutKey()]
+  placeControls(root,layout)
+  selected.style.zIndex='3'
+  selected.classList.add('selectedKey')
+  slider.value=Math.round((layout[selected.dataset.control]?.size||1)*100)
+  tools.querySelector('output').textContent=slider.value+'%'
+  tools.querySelector('strong').textContent='Arrastra · '+selected.textContent+' · '+layoutKey()
+ }
+ function setPosition(x,y){
+  draft[layoutKey()][selected.dataset.control]={x:x/innerWidth,y:y/innerHeight,size:slider.value/100}
+  refresh()
+ }
+ root.onpointerdown=e=>{
+  const btn=e.target.closest('[data-control]')
+  if(!btn||drag)return
+  e.preventDefault()
+  selected.classList.remove('selectedKey')
+  selected=btn
+  refresh()
+  const r=btn.getBoundingClientRect()
+  drag={id:e.pointerId,x:r.left+r.width/2-e.clientX,y:r.top+r.height/2-e.clientY}
+  root.setPointerCapture(e.pointerId)
+ }
+ root.onpointermove=e=>{
+  if(drag?.id===e.pointerId)setPosition(e.clientX+drag.x,e.clientY+drag.y)
+ }
+ root.onpointerup=root.onpointercancel=root.onlostpointercapture=e=>{
+  if(drag?.id===e.pointerId)drag=null
+ }
+ slider.oninput=()=>{
+  const r=selected.getBoundingClientRect()
+  setPosition(r.left+r.width/2,r.top+r.height/2)
+ }
+ $('moveTools').onclick=()=>tools.classList.toggle('lower')
+ $('resetPad').onclick=()=>{draft[layoutKey()]={};refresh()}
+ $('cancelPad').onclick=()=>editor.close()
+ $('savePad').onclick=()=>{
+  const reserved=editor.querySelector('.reservedAudio').getBoundingClientRect()
+  for(const btn of root.querySelectorAll('[data-control]')){
+   if(!draft[layoutKey()][btn.dataset.control])continue
+   const r=btn.getBoundingClientRect()
+   if(r.right>reserved.left&&r.top<reserved.bottom){
+    selected.classList.remove('selectedKey')
+    selected=btn;refresh()
+    tools.querySelector('strong').textContent='Aleja el botón de música y salida'
+    return
+   }
+  }
+  try{localStorage.setItem('omega.controls.v1',JSON.stringify(draft))}
+  catch{tools.querySelector('strong').textContent='No se pudo guardar';return}
+  editor.close();notice('Botones guardados en este dispositivo')
+ }
+ const resize=()=>{drag=null;refresh()}
+ window.addEventListener('resize',resize)
+ editor.onclose=()=>{window.removeEventListener('resize',resize);editor.remove()}
+ refresh()
+}
 function bindTouch(){
- const root=$('mobile'),active=new Map()
+ const root=$('mobile'),active=new Map(),layouts=readLayouts()
+ let lastLayout=''
+ root.applyLayout=()=>{
+  const signature=[innerWidth,innerHeight,$('manualKeys').hidden,...root.querySelectorAll('.strategy button')].map(x=>x.textContent??x).join('|')
+  if(signature===lastLayout)return
+  lastLayout=signature
+  placeControls(root,layouts[layoutKey()])
+ }
  function press(key,down){
   if(key==='board'){
    if(down)$('board').classList.toggle('peek')
@@ -878,7 +993,8 @@ function compactHud(c,lap,limit,fps){
  (c.hits>=damageHits?'<b style="color:#ffbb58">Dirección dañada · corrige ◀</b>':'')
  const label=(k,v)=>{const btn=document.querySelector('[data-control="'+k+'"]');if(btn.textContent!==v)btn.textContent=v}
  label('board',state.tutorial?'Guía':'Tabla')
- label('m',c.auto?'Manual':'Auto')
+ label('m',keys.g?'Auto':'Manual')
+ $('manualKeys').hidden=!keys.g
  label('t','↻ '+compounds[keys.next].name)
  label('p',c.pit?'En boxes':pit?'Cancelar':'Boxes')
  label('shift','Turbo '+(c.cool?Math.ceil(c.cool)+' s':Math.round(c.fuel*20)+'%'))
@@ -1168,6 +1284,7 @@ function hud(c,fps){
  else tyrePanel(c,lap===total)
  if(c.pit)warn=c.pit.phase==='service'?'BOXES · '+c.pit.left.toFixed(1)+' s':c.pit.phase==='entry'?'ENTRADA A BOXES':'¡VUELVE A PISTA!'
  $('warning').textContent=warn
+ drawMiniMap(c,mobile)
  if(mobile)return
  $('speed').innerHTML=`<div class="line"><small>${c.auto?'Auto':'Manual'}</small><small style="color:${c.hits>=damageHits+2?'salmon':'white'}">Choques ${c.hits}/${maxHits}</small></div><div class="line"><em>${c.g}</em><div><b>${Math.round(c.v)}</b> km/h</div></div><div class="bar"><div style="width:${Math.max(0,Math.min(100,100*c.v/(c.g===4?raceSpec(c).top:gears[c.g-1].cap)))}%;background:${c.heat?'tomato':'var(--accent)'}"></div></div><div class="line"><span>${c.heat?controlName('E')+' ↑ '+remaining+' s':gears[c.g-1].label}</span><span>${limit<320?'↷ '+limit:'Recta'}</span></div><div class="hints">${inputMode==='gamepad'?'R2 acelerar · L2 frenar<br>Stick dirigir<br>':''}${controlName('Q')} −　 ${controlName('E')} +　 ${controlName('M')} · ${c.auto?"Manual":"Auto"}</div><div class="line turbo"><small>${controlName('Shift')} · Turbo</small><b style="font-size:16px">${c.cool?Math.ceil(c.cool)+" s":Math.round(c.fuel*20)+"%"}</b></div><div class="bar"><div style="background:#40eaff;width:${c.cool?(20-c.cool)*5:c.fuel*20}%"></div></div>`
  if(!c.pit&&!c.out){
@@ -1175,7 +1292,12 @@ function hud(c,fps){
   if(!c.auto&&manualBonus(c))$('speed').insertAdjacentHTML('beforeend','<div class="gearTip">Aceleración +15 %'+(c.g<4?' · Curva +10 km/h':'')+'</div>')
   if(c.hits>=damageHits)$('speed').insertAdjacentHTML('afterbegin','<div class="pullTip"><b>Dirección dañada →</b><div class="lane"><i style="left:'+Math.max(1,Math.min(99,50+c.l*50/roadHalfWidth))+'%"></i></div>Corrige con '+(inputMode==='gamepad'?'stick izquierdo':'A')+(lap<total?' · '+controlName('P')+' para boxes':'')+'</div>')
  }
- const m=$('mini').getContext('2d');m.clearRect(0,0,400,225);m.strokeStyle='#bdcbd7';m.lineWidth=5;m.stroke(miniPath)
+}
+function drawMiniMap(c,mobile){
+ const canvas=$('mini'),parent=document.querySelector(mobile?'.rightPad':'.hud')
+ if(canvas.parentElement!==parent)parent.prepend(canvas)
+ if(mobile)$('mobile').applyLayout()
+ const m=canvas.getContext('2d');m.clearRect(0,0,400,225);m.strokeStyle='#bdcbd7';m.lineWidth=mobile?8:5;m.stroke(miniPath)
  for(const b of [...state.cars].sort((a,b)=>Number(a.id===c.id)-Number(b.id===c.id))){
   if(b.out||b.timedOut)continue
   let q=route.pose(b.s,b.l);m.fillStyle=colors[b.id];m.beginPath();m.arc(q.x*400/route.width,q.y*225/route.height,b.id===c.id?10:6,0,7);m.fill()

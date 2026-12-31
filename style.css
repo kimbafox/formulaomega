@@ -270,3 +270,30 @@ body.gamepadNav :focus{outline:3px solid white;outline-offset:3px}.gamepadHint{f
  .center:has(#lapMenu)>#next{grid-column:2;grid-row:5;height:44px}
  .center:has(#lapMenu)>#preview,.center:has(#lapMenu)>canvas.map{grid-column:1;grid-row:1/6;width:100%;max-height:65vh;height:auto;margin:0;object-fit:contain}
 }
+
+#manualKeys[hidden]{display:none}
+.touch .rightPad #mini{display:block;position:static;width:clamp(104px,21vh,146px);height:auto;pointer-events:none;border:1px solid #9eb5ce65}
+@media(min-width:651px){.touch .strategy{right:114px}}
+@media(orientation:landscape) and (max-height:400px){
+ .touch .rightPad{gap:4px;bottom:6px}
+ .touch .rightPad #mini{width:clamp(76px,calc((100vh - 236px)*1.77),120px)}
+ .touch .strategy{top:6px;right:112px;display:flex;gap:3px}
+}
+@media(min-width:760px) and (not (any-pointer:coarse)){.layoutButton{display:none}}
+#layoutEditor{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;border-radius:0;padding:0;overflow:hidden;background:#0a1526}
+#layoutEditor .hud{background:linear-gradient(#9eeaff12 1px,transparent 1px),linear-gradient(90deg,#9eeaff12 1px,transparent 1px);background-size:24px 24px}
+#mobile button[data-control]{position:relative;user-select:none;touch-action:none}
+#layoutEditor #mobile button{cursor:grab;transition:none}
+#layoutEditor #mobile .selectedKey{outline:2px solid #5af6ff;outline-offset:2px;box-shadow:0 0 14px #00ceda66}
+#layoutEditor .editTools{pointer-events:auto;position:absolute;z-index:10;top:39%;left:50%;transform:translate(-50%,-50%);width:min(320px,96vw);padding:9px 12px;background:#101f34;border:1px solid #507189;border-radius:14px;box-shadow:0 6px 25px #0008;font-size:13px}
+#layoutEditor .editTools.lower{top:71%}
+.editRow{display:flex;align-items:center;justify-content:space-between;gap:5px}
+.editRow button{background:#233753;padding:7px 9px;min-height:38px;border-radius:8px;font-size:12px;letter-spacing:0}
+.editRow button:hover{transform:none}
+.editRow input{flex:1;min-width:0;height:35px;accent-color:#50edff;touch-action:none;padding:0}
+.editRow output{width:40px;text-align:right}
+#moveTools{min-width:40px;font-size:18px}
+#layoutEditor .reservedAudio,#layoutEditor .reservedExit{position:absolute;top:8px;right:60px;height:44px;opacity:.65;pointer-events:none;background:#182b43;border:1px dashed #aac1db}
+#layoutEditor .reservedExit{right:8px}
+#savePad{background:#50edff;color:#041022;font-weight:800}
+@media(orientation:landscape){#layoutEditor .editTools{top:42%}#layoutEditor .editTools.lower{top:74%}}

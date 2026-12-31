@@ -56,7 +56,7 @@ for(const n of [25,49,50]){
 }
 assert.equal(maxHits,50)
 assert.equal(damageHits,25)
-assert.equal(roadHalfWidth,61.2)
+assert.equal(roadHalfWidth,68.25)
 assert.equal(laps,40)
 for(const [speed,gear] of [[100,1],[110,1],[111,2],[180,2],[185,2],[186,3],[260,3],[261,4],[340,4]])assert.equal(gearForLimit(speed),gear)
 console.log('Turbo, recarga, marchas, curvas, meta y choques OK')
@@ -222,10 +222,15 @@ for(const map of maps){
  assert(Math.abs(Math.min(...widths)-roadHalfWidth)<.001)
  assert(Math.max(...widths)>roadHalfWidth+9)
  assert.equal(route.halfWidth(-10),route.halfWidth(route.length-10))
- assert(Math.abs(route.length/length-2.25)<.0001)
+ assert(route.length/(length*2.25)>.98&&route.length<=length*2.25)
+ const previousPeak=[37.9,55.47,73.81,102.73,77.47,31.3][maps.indexOf(map)]
+ let peak=0
+ for(let s=0;s<route.length;s+=4)
+  peak=Math.max(peak,Math.acos(Math.cos(route.angle(s+32)-route.angle(s-32)))*180/Math.PI)
+ assert(peak<previousPeak*.95,map)
  assert(route.pts.every(([x,y])=>x>0&&x<route.width&&y>0&&y<route.height))
 }
-console.log('Dirección dañada, cambio manual y seis circuitos +125% OK')
+console.log('Dirección dañada, cambio manual y seis circuitos suavizados OK')
 
 const {drivers,raceSpec,upcomingCurve}=require('./motor')
 assert.equal(drivers.flat().length,20)

@@ -1,6 +1,6 @@
 const names=['Artika','Bonsay','Chambaya','Netherware','Omegacraft','Omeganetics','Protocolo_Omega'],
 maps=['Rusia','China','Espana','Estados_Unidos','Canada','Italia'], laps=40, maxHits=50, damageHits=25, minCornerSpeed=180,
-roadScale=1.8, roadHalfWidth=34*roadScale, pitOffset=45*(roadScale-1)
+roadScale=1.95, roadHalfWidth=35*roadScale, pitOffset=45*(roadScale-1)
 // Each team spends 24 points on straight speed, cornering and acceleration.
 const specs=[
  [8,8,8],[7,10,7],[6,8,10],[10,7,7],[9,9,6],[7,9,8],[9,6,9]
@@ -23,8 +23,7 @@ const drivers=[
 }))
 function raceSpec(c){return drivers[c.id][c.driver]||specs[c.id]}
 const circuitScale=2.25
-function track(csv){
- const pts=csv.trim().split(/\r?\n/).slice(1).map(l=>l.split(',').map(n=>Number(n)*circuitScale))
+function centerline(pts){
  let length=0, segments=[]
  pts.forEach(([x,y],i)=>{
   let [u,v]=pts[(i+1)%pts.length],d=Math.hypot(u-x,v-y)
@@ -38,6 +37,24 @@ function track(csv){
   const {x,y,dx,dy,start}=segments[i]
   return {x:x+dx*(s-start),y:y+dy*(s-start)}
  }
+ return {length,point}
+}
+function track(csv){
+ const raw=centerline(csv.trim().split(/\r?\n/).slice(1).map(l=>l.split(',').map(n=>Number(n)*circuitScale)))
+ // Sample by distance so sparse straights and dense hairpins blend consistently.
+ const n=Math.ceil(raw.length/10)
+ const samples=Array.from({length:n},(_,i)=>raw.point(i*raw.length/n))
+ const weights=Array.from({length:41},(_,i)=>Math.exp(-.5*((i-20)/6.5)**2))
+ const total=weights.reduce((a,b)=>a+b)
+ const pts=samples.map((_,i)=>{
+  let x=0,y=0
+  for(let k=0;k<weights.length;k++){
+   const p=samples[(i+k-20+n)%n]
+   x+=p.x*weights[k];y+=p.y*weights[k]
+  }
+  return [x/total,y/total]
+ })
+ const {length,point}=centerline(pts)
  function angle(s,h=24){
   let a=point(s-h),b=point(s+h)
   return Math.atan2(b.y-a.y,b.x-a.x)
