@@ -109,7 +109,7 @@ if(['fixture','spectator-fixture','rematch-fixture','finish-fixture','two-finish
    await request(port,{op:'leave',code:session.code,key:guest.key})
    const first=await connect(port,session)
    assert.equal(first.data.round,session.round)
-   await new Promise(resolve=>setTimeout(resolve,3200))
+   await new Promise(resolve=>setTimeout(resolve,started.startDuration*1000+200))
    first.ws.send(JSON.stringify({...session,keys:{w:true,d:true}}))
    await new Promise(resolve=>setTimeout(resolve,400))
    const driving=await request(port,{...session,op:'sync'})
@@ -145,7 +145,7 @@ if(['fixture','spectator-fixture','rematch-fixture','finish-fixture','two-finish
    await request(port,{...session,op:'start'})
    const {ws}=await connect(port,session)
    const eliminated=await new Promise((resolve,reject)=>{
-    const timeout=setTimeout(()=>reject(Error('El piloto no fue eliminado')),7000)
+    const timeout=setTimeout(()=>reject(Error('El piloto no fue eliminado')),10000)
     ws.on('message',function onMessage(raw){
      const data=JSON.parse(raw.toString())
      if(data.cars.some(car=>car.id===0&&car.out)){
@@ -274,8 +274,8 @@ if(['fixture','spectator-fixture','rematch-fixture','finish-fixture','two-finish
    const host=await request(port,{op:'create'})
    const session={code:host.code,key:host.key,round:host.round}
    await request(port,{...session,op:'pick',id:0})
-   await request(port,{...session,op:'start'})
-   await new Promise(resolve=>setTimeout(resolve,3300))
+   const countdown=await request(port,{...session,op:'start'})
+   await new Promise(resolve=>setTimeout(resolve,countdown.startDuration*1000+300))
    const start=await request(port,{...session,op:'sync'})
    if(!expectDeadline){
     assert.equal(start.finishLeft,null)

@@ -155,8 +155,21 @@ function pitStep(c,dt){
   if(p.x===end){c.pit=null;c.cd=.8;c.g=1;c.lane=21}
  }
 }
+function startLights(time,duration){
+ return time>=0?0:Math.max(0,Math.min(5,Math.floor(time+duration)))
+}
+function launchAttempt(car,time,rtt=0){
+ if(car.launchStatus)return
+ // Allow the trip from server to display and back, bounded for high latency.
+ const allowance=Math.min(.25,Math.max(0,rtt)/1000)
+ if(time<0)car.launchStatus='early'
+ else if(time<=.30+allowance){
+  car.launchStatus='perfect'
+  car.launchUntil=time+6
+ }else car.launchStatus='normal'
+}
 function grid(ids){
- return ids.map((id,i)=>({id,tyre:1,wear:0,stops:0,pit:null,request:false,next:1,s:-24-48*Math.floor(i/2),l:i%2?16:-16,heading:null,v:0,g:1,hits:0,stun:0,auto:true,drift:false,draft:0,slide:0,recovery:0,heat:0,fuel:5,cool:0,boost:false,cd:0,done:0,out:false,reason:'',brake:false,turn:0}))
+ return ids.map((id,i)=>({id,launchUntil:0,launchStatus:null,tyre:1,wear:0,stops:0,pit:null,request:false,next:1,s:-24-48*Math.floor(i/2),l:i%2?16:-16,heading:null,v:0,g:1,hits:0,stun:0,auto:true,drift:false,draft:0,slide:0,recovery:0,heat:0,fuel:5,cool:0,boost:false,cd:0,done:0,out:false,reason:'',brake:false,turn:0}))
 }
 function step(cars,t,time,dt,inputs,totalLaps=laps,water=0){
  function hit(c){
@@ -202,9 +215,10 @@ function step(cars,t,time,dt,inputs,totalLaps=laps,water=0){
     c.fuel=Math.max(0,c.fuel-dt)
     if(c.fuel<1e-8){c.fuel=0;c.cool=20}
    }
-   const gear=gears[c.g-1],cap=c.g===4?spec.top*rubber.speed+tow+(c.boost?60:0):gear.cap
+   const launched=c.launchUntil>time
+   const gear=gears[c.g-1],cap=c.g===4?spec.top*rubber.speed+tow+(c.boost?60:0)+(launched?30:0):gear.cap
    const low=c.g>1&&c.v<gears[c.g-2].cap-35
-   const power=(gear.power*spec.power*rubber.power+tow)*(low?.55:1)*(manualBonus(c)?1.15:1)
+   const power=(gear.power*spec.power*rubber.power+tow)*(low?.55:1)*(manualBonus(c)?1.15:1)*(launched?1.35:1)
    let acc=k.s?-205*rubber.braking:c.recovery?0:c.boost?power+80:k.w?power:(!c.auto&&c.g<4?-85:-57)
    c.v=Math.max(0,c.v>cap?Math.max(cap,c.v-Math.max(110,-acc)*dt):Math.min(cap,c.v+acc*dt))
    const safe=cornerSpeed(c,limit,rubber)
@@ -290,6 +304,6 @@ function step(cars,t,time,dt,inputs,totalLaps=laps,water=0){
   }
  }
 }
-if(typeof module!='undefined')module.exports={track,grid,step,maps,names,laps,maxHits,damageHits,minCornerSpeed,roadScale,roadHalfWidth,pitOffset,gearForLimit,specs,compounds,tyreEffect,makeWeather,advanceWeather,cornerSpeed,preferred,steeringPull,manualBonus,upcomingCurve,drivers,raceSpec}
+if(typeof module!='undefined')module.exports={track,grid,step,maps,names,laps,maxHits,damageHits,minCornerSpeed,roadScale,roadHalfWidth,pitOffset,gearForLimit,specs,compounds,tyreEffect,makeWeather,advanceWeather,cornerSpeed,preferred,steeringPull,manualBonus,upcomingCurve,drivers,raceSpec,startLights,launchAttempt}
 
 

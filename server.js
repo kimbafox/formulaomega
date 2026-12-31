@@ -1,5 +1,5 @@
 const http=require('http'),fs=require('fs'),crypto=require('crypto'),os=require('os')
-const {track,grid,step,maps,drivers,makeWeather,advanceWeather}=require('./motor')
+const {track,grid,step,maps,drivers,launchAttempt,makeWeather,advanceWeather}=require('./motor')
 process.chdir(__dirname)
 // Keep the browser and physics engine on the same routes even in a file-only deployment.
 const bundledRoutes={
@@ -33,6 +33,10 @@ function expireSelections(r){
 function canWatch(r,p){
  return !!r.cars&&(p.spectator||r.cars.some(c=>c.id===p.id&&c.out))
 }
+function prepareStart(r){
+ r.startDuration=5+crypto.randomInt(700,2201)/1000
+ r.time=-r.startDuration
+}
 function restartIfReady(r){
  const drivers=racers(r)
  if(!drivers.length||!r.cars||!drivers.every(p=>p.ready))return
@@ -44,7 +48,7 @@ function restartIfReady(r){
  })
  for(const p of r.players){p.ready=false;p.keys={}}
  r.round++
- r.time=-3
+ prepareStart(r)
  r.finishDeadline=null
  r.weather=makeWeather(r.tutorial)
 }
@@ -55,7 +59,11 @@ function leave(r,p){
  if(!r.players.length)rooms.delete(r.code)
  else restartIfReady(r)
 }
-function applyKeys(p,keys){
+function applyKeys(p,keys,r){
+ if(r.cars&&(keys.w||keys.shift)&&!p.keys.w&&!p.keys.shift){
+  const car=r.cars.find(c=>c.id===p.id)
+  if(car)launchAttempt(car,r.time,p.socket?p.ping??0:0)
+ }
   p.keys={pit:Number.isInteger(keys.pit)?keys.pit:0,next:[0,1,2,3,4].includes(keys.next)?keys.next:1,space:!!keys.space,shift:!!keys.shift,w:!!keys.w,a:!!keys.a,s:!!keys.s,d:!!keys.d,g:Number.isInteger(keys.g)&&keys.g>=1&&keys.g<=4?keys.g:0}
  p.inputAt=Date.now()
 }
@@ -77,7 +85,7 @@ function request({op,code,key,id,keys,driver=0,round,ping,watching}){
  if(r)expireSelections(r)
  if(op==='tutorial'||op==='solo'||op==='create'){
   do{code=crypto.randomBytes(3).toString('hex').toUpperCase()}while(rooms.has(code))
-  r={code,round:1,bots:true,laps:op==='tutorial'?2:40,weather:makeWeather(op==='tutorial'),solo:op!=='create',tutorial:op==='tutorial',map:crypto.randomInt(6),players:[],time:-3}
+  r={code,round:1,bots:true,laps:op==='tutorial'?2:40,weather:makeWeather(op==='tutorial'),solo:op!=='create',tutorial:op==='tutorial',map:crypto.randomInt(6),players:[],time:0}
   rooms.set(code,r)
  }else if(op==='join'){
   if(!r||r.solo)throw Error('Sala no encontrada')
@@ -113,6 +121,7 @@ function request({op,code,key,id,keys,driver=0,round,ping,watching}){
  if((op==='start'||r.solo&&p.id!==null)&&!r.cars&&p===racers(r)[0]){
   const active=racers(r),ids=active.map(x=>x.id)
   if(ids.includes(null))throw Error('Faltan pilotos por elegir')
+  prepareStart(r)
   r.cars=grid(r.tutorial||!r.bots?ids:[...ids,...[0,1,2,3,4,5,6].filter(i=>!ids.includes(i))])
   const used=new Set(active.map(x=>drivers[x.id][x.driver].name))
   for(const c of r.cars){
@@ -132,11 +141,11 @@ function request({op,code,key,id,keys,driver=0,round,ping,watching}){
   restartIfReady(r)
  }
  if(keys&&!p.spectator&&(!round||round===r.round)){
-  if(!p.socket)applyKeys(p,keys)
+  if(!p.socket)applyKeys(p,keys,r)
  }
  const {water,rain,left,next}=r.weather
  const active=racers(r)
- return {pings:latency(active),round:r.round,ready:active.filter(x=>x.ready).map(x=>x.id),bots:r.bots,laps:r.laps,finishLeft:finishLeft(r),weather:{water,rain,left,next},code:r.code,key:p.key,tutorial:r.tutorial,solo:r.solo,map:r.map,me:p.id,spectator:p.spectator,roomFull:r.players.length>=maxParticipants,selectionLeft:!r.solo&&!p.spectator&&p.id===null?Math.max(0,p.selectUntil-Date.now()):null,host:active[0]===p,players:active.map(x=>x.id),pilots:active.map(x=>x.id===null?null:drivers[x.id][x.driver].name),roster:active.map(x=>({id:x.id,driver:x.id===null?null:x.driver})),cars:r.cars,time:r.time}
+ return {startDuration:r.startDuration,pings:latency(active),round:r.round,ready:active.filter(x=>x.ready).map(x=>x.id),bots:r.bots,laps:r.laps,finishLeft:finishLeft(r),weather:{water,rain,left,next},code:r.code,key:p.key,tutorial:r.tutorial,solo:r.solo,map:r.map,me:p.id,spectator:p.spectator,roomFull:r.players.length>=maxParticipants,selectionLeft:!r.solo&&!p.spectator&&p.id===null?Math.max(0,p.selectUntil-Date.now()):null,host:active[0]===p,players:active.map(x=>x.id),pilots:active.map(x=>x.id===null?null:drivers[x.id][x.driver].name),roster:active.map(x=>({id:x.id,driver:x.id===null?null:x.driver})),cars:r.cars,time:r.time}
 }
 // Simulate fixed steps independently of network round trips and timer jitter.
 const quantum=1/60
@@ -191,7 +200,13 @@ const server=http.createServer(async(req,res)=>{
   try{
    let body=''
    for await(const chunk of req){body+=chunk;if(body.length>2048)throw Error('Solicitud inválida')}
-   res.end(JSON.stringify(request(JSON.parse(body))))
+   const data=request(JSON.parse(body))
+   // Only loopback clients need a LAN address instead of localhost in invitations.
+   if(req.socket.remoteAddress==='127.0.0.1'&&!data.solo&&!data.cars){
+    const addresses=Object.values(os.networkInterfaces()).flat().filter(a=>a.family==='IPv4'&&!a.internal)
+    data.lan=addresses.find(a=>a.address.startsWith('192.168.'))?.address||addresses.find(a=>a.address.startsWith('10.'))?.address
+   }
+   res.end(JSON.stringify(data))
   }catch(e){res.end(JSON.stringify({error:e.message}))}
   return
  }
@@ -201,7 +216,7 @@ const server=http.createServer(async(req,res)=>{
   if(notModified(req,res,routeTags.get(path)))return
   return res.end(routes.get(path))
  }
- if(!/^(index\.html|logo\.(?:png|webp)|style\.css|motor\.js|circuito\.js|game\.js|(?:mapas|perosnajes)\/[\w/-]+\.(?:png|webp|csv))$/.test(path)){res.writeHead(404);return res.end()}
+ if(!/^(index\.html|musica-de-carrera\.ogg|logo\.(?:png|webp)|style\.css|motor\.js|circuito\.js|game\.js|(?:mapas|perosnajes)\/[\w/-]+\.(?:png|webp|csv))$/.test(path)){res.writeHead(404);return res.end()}
  let stat
  try{stat=await fs.promises.stat(path)}
  catch(err){
@@ -209,7 +224,7 @@ const server=http.createServer(async(req,res)=>{
   console.error('Error al consultar '+path,err);res.writeHead(500);return res.end()
  }
  if(!stat.isFile()){res.writeHead(404);return res.end()}
- res.setHeader('Content-Type',({html:'text/html',js:'text/javascript',css:'text/css',png:'image/png',webp:'image/webp',csv:'text/csv'})[path.split('.').pop()])
+ res.setHeader('Content-Type',({html:'text/html',js:'text/javascript',css:'text/css',png:'image/png',webp:'image/webp',csv:'text/csv',ogg:'audio/ogg'})[path.split('.').pop()])
  if(notModified(req,res,`W/"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`))return
  const stream=fs.createReadStream(path)
  stream.on('error',err=>{
@@ -265,7 +280,7 @@ live.on('connection',ws=>{
    if(player.socket!==ws||round!==room.round)return ws.close()
    player.last=Date.now()
    player.watching=data.watching===true&&canWatch(room,player)
-   if(data.keys&&!player.spectator)applyKeys(player,data.keys)
+   if(data.keys&&!player.spectator)applyKeys(player,data.keys,room)
   }catch{ws.close(1008)}
  })
 })

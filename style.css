@@ -192,3 +192,19 @@ body.gamepadNav :focus{outline:3px solid white;outline-offset:3px}.gamepadHint{f
 .pingBadge{white-space:nowrap;letter-spacing:0;text-transform:none;font-weight:700}
 .pingBadge.good{color:#68efaf}.pingBadge.fair{color:#ffcf61}.pingBadge.slow,.pingBadge.offline{color:#ff887f}
 .pingBadge:before{content:"";display:inline-block;width:6px;height:6px;background:currentColor;border-radius:50%;margin-right:4px;vertical-align:middle}
+.shareRow{display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
+.shareRow button{background:#142435;border:1px solid #506475;border-radius:7px;font-size:12px;min-height:44px;padding:10px 17px}
+.shareRow button:first-child{background:var(--accent);color:#07101b}
+#inviteUrl{font-size:14px;width:min(450px,88vw);padding:12px;letter-spacing:0;text-transform:none;margin:9px 0}
+#launchPanel{position:absolute;left:50%;top:28%;transform:translateX(-50%);text-align:center;pointer-events:none;z-index:3}
+#gantry:not([hidden]){display:flex;gap:6px;justify-content:center;padding:10px;background:linear-gradient(#1d232d,#05090d);border-radius:12px;border:2px solid #434957;box-shadow:0 9px 22px #02071088}
+#gantry i{display:grid;gap:4px;padding:5px;background:#030508;border-radius:6px}
+#gantry i:before,#gantry i:after{content:'';width:clamp(24px,3.4vw,48px);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 40% 35%,#381f25,#140f12);box-shadow:inset 0 3px 4px #000}
+#gantry .red:before,#gantry .red:after{background:radial-gradient(circle at 43% 39%,#ff8876,#ff1b0a 40%,#c70000 76%);box-shadow:0 0 16px #ff201580}
+#launchNote{background:#080f1ef0;border-radius:5px;display:inline-block;margin-top:8px;padding:9px 14px;font:bold 15px Arial;white-space:nowrap}
+#launchPanel.go:has(#gantry[hidden]){top:16%}#launchPanel.go #launchNote{color:#65ffba}
+@media(max-width:800px),(max-height:550px){#launchNote{font-size:12px;padding:8px}.touch #launchPanel.go:has(#gantry[hidden]){top:22%}#gantry:not([hidden]){padding:5px;gap:3px}}
+@media(max-width:600px){.touch #launchPanel.go:has(#gantry[hidden]){top:21%}.touch #launchPanel{top:27%}}
+#musicToggle{font: bold 21px Arial}.hud #musicToggle{position:absolute;right:2%;top:calc(3% + 51px);pointer-events:auto;background:#0a1122cf}.touch #musicToggle{top:8px;right:60px;height:44px}
+.hud:not(.touch) #musicToggle{top:3%;right:calc(2% + 54px)}.hud .raceGraphics{right:calc(2% + 106px)}@media(max-width:600px){header .row{gap:4px}header .square{width:35px}}
+#enableAudio{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);z-index:90;background:#4ce0ff;color:#071221;font:700 14px Arial;padding:12px 20px;border-radius:24px;white-space:nowrap}#enableAudio[hidden]{display:none}

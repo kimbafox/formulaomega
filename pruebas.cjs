@@ -455,3 +455,21 @@ for(let i=10;i<trajectory.length;i++){
  assert(advance>1.3&&advance<2.15,'Movimiento discontinuo: '+advance)
 }
 console.log('Movimiento con una actualización perdida OK')
+
+const {startLights,launchAttempt}=require('./motor')
+assert.deepEqual([-6,-5,-4,-3,-2,-1,-.01,0].map(t=>startLights(t,6)),[0,1,2,3,4,5,5,0])
+const [earlyCar,perfectCar,lateCar]=make([0,1,2])
+launchAttempt(earlyCar,-.1);launchAttempt(earlyCar,.1)
+launchAttempt(perfectCar,.2);launchAttempt(lateCar,.4)
+assert.equal(earlyCar.launchUntil,0)
+assert.equal(lateCar.launchUntil,0)
+assert.equal(perfectCar.launchUntil,6.2)
+function launchSpeed(time,perfect){
+ const c=make([0])[0]
+ if(perfect)launchAttempt(c,.2)
+ tick([c],flat,time,.01,new Map([[0,{w:true}]]))
+ return c.v
+}
+assert(launchSpeed(6.19,true)>launchSpeed(6.19,false))
+assert.equal(launchSpeed(6.2,true),launchSpeed(6.2,false))
+console.log('Semáforo y salida perfecta OK')
