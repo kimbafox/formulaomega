@@ -1293,7 +1293,7 @@ function hud(c,fps){
  }
  if(mobile)compactHud(c,lap,recommendedSpeed,fps)
  else tyrePanel(c,lap===total)
- if(c.pit)warn=c.pit.phase==='service'?'BOXES · '+c.pit.left.toFixed(1)+' s':c.pit.phase==='entry'?'ENTRADA A BOXES':'¡VUELVE A PISTA!'
+ if(c.pit)warn='BOXES · '+c.pit.remaining.toFixed(1)+' s'
  $('warning').textContent=warn
  drawMiniMap(c,mobile)
  if(mobile)return

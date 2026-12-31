@@ -1,6 +1,6 @@
 const names=['Artika','Bonsay','Chambaya','Netherware','Omegacraft','Omeganetics','Protocolo_Omega'],
 maps=['Rusia','China','Espana','Estados_Unidos','Canada','Italia'], laps=40, maxHits=50, damageHits=25, minCornerSpeed=180,
-roadScale=2.15, roadHalfWidth=39*roadScale, pitOffset=45*(roadScale-1)
+roadScale=2.4, roadHalfWidth=39*roadScale, pitOffset=45*(roadScale-1)
 // Each team spends 24 points on straight speed, cornering and acceleration.
 const specs=[
  [8,8,8],[7,10,7],[6,8,10],[10,7,7],[9,9,6],[7,9,8],[9,6,9]
@@ -22,7 +22,7 @@ const drivers=[
   top:base.top+10*s,grip:base.grip+7*c,power:base.power+.065*a}
 }))
 function raceSpec(c){return drivers[c.id][c.driver]||specs[c.id]}
-const circuitScale=2.25
+const circuitScale=2.55
 function centerline(pts){
  let length=0, segments=[]
  pts.forEach(([x,y],i)=>{
@@ -170,26 +170,26 @@ function pitStep(c,dt){
  const p=c.pit
  const ease=x=>x*x*(3-2*x)
  c.boost=false;c.brake=false;c.turn=0;c.draft=c.heat=c.slide=0;c.drift=false
- if(p.phase==='service'){
-  p.left=Math.max(0,p.left-dt)
-  if(!p.left){
+ // A single clock keeps the total fixed even when a tick crosses a phase boundary.
+ p.remaining=Math.max(0,p.remaining-dt)
+ const speed=76,elapsed=6-p.remaining,arrival=p.box/speed
+ p.left=Math.min(p.duration,Math.max(0,arrival+p.duration-elapsed))
+ if(elapsed<arrival){
+  p.x=elapsed*speed
+  c.l=p.from+(p.side-p.from)*ease(Math.min(1,p.x/44))
+ }else if(p.left>0){
+  p.phase='service';p.x=p.box;c.l=p.side
+ }else{
+  if(p.phase!=='exit'){
    c.tyre=p.tyre;c.wear=0;c.hits=0;c.stops++;c.stun=0
    p.phase='exit'
   }
-  return
- }
- const entering=p.phase==='entry'
- const end=entering?p.box:228
- p.x=Math.min(end,p.x+dt*78)
- c.s=p.line+p.x
- c.v=75
- if(entering){
-  c.l=p.from+(p.side-p.from)*ease(Math.min(1,p.x/44))
-  if(p.x===end){p.phase='service';c.v=0}
- }else{
+  p.x=228-p.remaining*speed
   c.l=p.side+(22-p.side)*ease(Math.max(0,(p.x-184)/44))
-  if(p.x===end){c.pit=null;c.cd=.8;c.g=1;c.lane=21}
  }
+ c.s=p.line+p.x
+ c.v=p.phase==='service'?0:speed/1.04
+ if(p.remaining<1e-8){c.pit=null;c.cd=.8;c.g=1;c.lane=21}
 }
 function startLights(time,duration){
  return time>=0?0:Math.max(0,Math.min(5,Math.floor(time+duration)))
@@ -320,10 +320,10 @@ function step(cars,t,time,dt,inputs,totalLaps=laps,water=0){
    const used=new Set(cars.filter(b=>b.pit).map(b=>b.pit.slot))
    let slot=0
    while(used.has(slot))slot++
-   const duration=3+.45*c.hits
+   const duration=3
    c.s=lap*t.length;c.request=false;c.heading=null
    c.pit={line:c.s,x:0,slot,box:49+43*(slot%4),side:82+pitOffset+46*Math.floor(slot/4),
-    from:c.l,phase:'entry',left:duration,duration,tyre:c.next}
+    from:c.l,phase:'entry',remaining:6,left:duration,duration,tyre:c.next}
   }
   if(c.s>=totalLaps*t.length)c.done=time
  }

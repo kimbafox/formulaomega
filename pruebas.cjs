@@ -56,7 +56,7 @@ for(const n of [25,49,50]){
 }
 assert.equal(maxHits,50)
 assert.equal(damageHits,25)
-assert(Math.abs(roadHalfWidth-83.85)<.001)
+assert(Math.abs(roadHalfWidth-93.6)<.001)
 assert.equal(laps,40)
 for(const [speed,gear] of [[100,1],[110,1],[111,2],[180,2],[185,2],[186,3],[260,3],[261,4],[340,4]])assert.equal(gearForLimit(speed),gear)
 console.log('Turbo, recarga, marchas, curvas, meta y choques OK')
@@ -99,8 +99,8 @@ for(const tyre of [0,1,2]){
  const input=new Map([[0,{pit:1,next,w:true}]])
  tick([c],flat,1,.05,input,2)
  assert.equal(c.pit.phase,'entry')
- assert.equal(c.pit.duration,6.15)
- for(let i=0;i<220;i++)tick([c],flat,2+i*.05,.05,input,2)
+ assert.equal(c.pit.remaining,6)
+ for(let i=0;i<120;i++)tick([c],flat,2+i*.05,.05,input,2)
  assert.equal(c.hits,0);assert.equal(require("./motor").steeringPull(c),0);assert.equal(c.tyre,next)
  assert(c.wear<.01&&c.stops===1&&!c.pit)
  c.s=19999
@@ -112,8 +112,11 @@ for(const tyre of [0,1,2]){
  Object.assign(car,{s:9999,v:100,hits:49})
  const input=new Map([[0,{pit:1,next:1,w:true}]])
  tick([car],flat,1,.05,input,2)
- assert(Math.abs(car.pit.duration-25.05)<1e-9)
- for(let i=0;i<700;i++)tick([car],flat,2+i*.05,.05,input,2)
+ assert.equal(car.pit.remaining,6)
+ for(let i=0;i<359;i++)tick([car],flat,1+(i+1)/60,1/60,input,2)
+ assert.equal(car.pit.phase,'exit')
+ tick([car],flat,7,1/60,input,2)
+ assert.equal(car.pit,null)
  assert.equal(car.hits,0);assert.equal(car.stops,1);assert.equal(car.out,false)
 }
 const wearRates=[0,1,2].map(tyre=>{
@@ -222,7 +225,7 @@ for(const map of maps){
  assert(Math.abs(Math.min(...widths)-roadHalfWidth)<.001)
  assert(Math.max(...widths)>roadHalfWidth+9)
  assert.equal(route.halfWidth(-10),route.halfWidth(route.length-10))
- assert(route.length/(length*2.25)>.98&&route.length<=length*2.25)
+ assert(route.length/(length*2.55)>.98&&route.length<=length*2.55)
  const previousPeak=[37.9,55.47,73.81,102.73,77.47,31.3][maps.indexOf(map)]
  let peak=0
  for(let s=0;s<route.length;s+=4)
